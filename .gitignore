@@ -1,0 +1,25 @@
+# Runtime SQLite databases & uploaded .STDB files (never commit school data)
+data/*.sqlite
+data/*.sqlite-wal
+data/*.sqlite-shm
+data/*.db
+data/*.stdb
+data/*.STDB
+*.stdb
+*.STDB
+
+# School-uploaded logos & banners (keep .htaccess and index.php only)
+uploads/*
+!uploads/.htaccess
+!uploads/index.php
+
+# Logs & temp files
+*.log
+*.tmp
+
+# OS & IDE metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

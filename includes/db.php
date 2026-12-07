@@ -1,0 +1,299 @@
+<?php
+/**
+ * StudentTest Web Portal - SQLite Database Layer (Zero-config Shared Hosting)
+ */
+
+declare(strict_types=1);
+
+function portal_db_path(): string
+{
+    return ST_ROOT . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'portal.sqlite';
+}
+
+function default_portal_settings(): array
+{
+    return [
+        // ทั่วไป & ข้อมูลสถานศึกษา
+        'school_id'                 => '',
+        'school_name'               => 'โรงเรียนตัวอย่างวิทยาคม',
+        'school_type'               => 'สังกัดสำนักงานคณะกรรมการการศึกษาขั้นพื้นฐาน (สพฐ.)',
+        'school_address'            => 'กลุ่มบริหารงานวิชาการ งานวัดผลและประเมินผลการศึกษา',
+        'school_phone'              => '',
+        'school_email'              => '',
+        'school_website'            => '',
+        'school_logo'               => '',
+
+        // ธีมสี (ค่าเริ่มต้นสไตล์ OBEC Navy & Gold)
+        'theme_primary'             => '#1B3B6F',
+        'theme_secondary'           => '#24569A',
+        'theme_accent'              => '#C9A227',
+
+        // รูปแบบการเข้าสู่ระบบของนักเรียน
+        // citizen_full = รหัสนักเรียน + เลขบัตร ปชช. 13 หลัก
+        // citizen_last4 = รหัสนักเรียน + เลขท้ายบัตร ปชช. 4 หลัก
+        // student_id_only = รหัสนักเรียนอย่างเดียว
+        'student_login_mode'        => 'citizen_full',
+
+        // หน้าแรก (Home Page)
+        'home_badge'                => 'ระบบประกาศผลสอบออนไลน์มาตรฐานสถานศึกษา',
+        'home_title'                => 'ตรวจสอบผลการสอบออนไลน์',
+        'home_subtitle'             => 'บริการตรวจสอบคะแนนสอบและติดตามประวัติผลการเรียนย้อนหลังสำหรับนักเรียนและผู้ปกครอง สะดวก รวดเร็ว ปลอดภัย ตลอด 24 ชั่วโมง',
+        'home_banner_image'         => '',
+        'home_announcement_enabled' => '1',
+        'home_announcement_title'   => 'ประกาศจากกลุ่มบริหารงานวิชาการ',
+        'home_announcement_body'    => "นักเรียนสามารถเข้าสู่ระบบเพื่อตรวจสอบผลคะแนนสอบและดูประวัติย้อนหลังได้ทันที\nหากพบข้อมูลชื่อ-สกุล หรือคะแนนสอบไม่ถูกต้อง กรุณาติดต่อครูประจำวิชาหรือห้องวิชาการภายใน 7 วันหลังประกาศผล",
+        'home_show_stats'           => '1',
+        'footer_text'               => 'ระบบตรวจสอบผลการสอบออนไลน์ พัฒนาร่วมกับ StudentTest Open Source',
+
+        // หน้า Login นักเรียน
+        'login_title'               => 'เข้าสู่ระบบตรวจสอบผลสอบ',
+        'login_subtitle'            => 'กรอกข้อมูลประจำตัวนักเรียนเพื่อเข้าดูคะแนนสอบและประวัติผลสอบย้อนหลังทุกภาคเรียน',
+        'login_help_text'           => 'หากไม่ทราบรหัสนักเรียนหรือเข้าสู่ระบบไม่ได้ กรุณาติดต่อครูที่ปรึกษาหรือห้องกลุ่มบริหารงานวิชาการ',
+        'login_banner_image'        => '',
+
+        // หน้าภายในของนักเรียน (Student Dashboard)
+        'portal_welcome_text'       => 'สรุปผลคะแนนสอบและสถิติการวัดผลประจำภาคเรียน',
+        'portal_show_class_avg'     => '1',
+        'portal_show_chart'         => '1',
+        'portal_show_history'       => '1',
+        'portal_allow_print'        => '1',
+        'portal_footer_note'        => 'เอกสารฉบับนี้จัดพิมพ์จากระบบตรวจสอบผลการสอบออนไลน์ สามารถตรวจสอบความถูกต้องผ่านการสแกน QR Code หรือ URL ด้านล่าง',
+
+        // ระบบประเมินครูผู้สอนก่อนดูคะแนนแต่ละวิชา
+        'require_teacher_eval'      => '1',
+        'eval_q1'                   => 'ความรอบรู้ในเนื้อหาวิชาและการเตรียมการสอน',
+        'eval_q2'                   => 'ความชัดเจนในการอธิบายและถ่ายทอดความรู้',
+        'eval_q3'                   => 'การใช้สื่อการสอน กิจกรรม และตัวอย่างประกอบที่เข้าใจง่าย',
+        'eval_q4'                   => 'ความยุติธรรมในการวัดผลและการให้คำแนะนำช่วยเหลือ',
+        'eval_q5'                   => 'ความตรงต่อเวลา ความเอาใจใส่ และความเหมาะสมโดยรวม',
+
+        // ฟอร์มรายงานผลการสอบทางการ A4 และการตรวจสอบเอกสาร
+        'report_title'              => 'ใบรายงานผลการสอบวัดผลสัมฤทธิ์ทางการเรียน',
+        'report_doc_prefix'         => 'วผ.',
+        'report_signer_name'        => '',
+        'report_signer_title'       => 'หัวหน้ากลุ่มบริหารงานวิชาการ',
+        'report_director_name'      => '',
+        'report_director_title'     => 'ผู้อำนวยการสถานศึกษา',
+        'portal_public_url'         => '',
+        'network_labels'            => '',
+    ];
+}
+
+function db(): PDO
+{
+    static $pdo = null;
+    if ($pdo instanceof PDO) {
+        return $pdo;
+    }
+
+    if (!extension_loaded('pdo_sqlite')) {
+        http_response_code(500);
+        exit('ข้อผิดพลาด: เซิร์ฟเวอร์นี้ยังไม่ได้เปิดใช้งาน PHP extension "pdo_sqlite" กรุณาเปิดใช้งานในแผงควบคุม Hosting (cPanel / DirectAdmin)');
+    }
+
+    $dataDir = ST_ROOT . DIRECTORY_SEPARATOR . 'data';
+    if (!is_dir($dataDir)) {
+        @mkdir($dataDir, 0755, true);
+    }
+
+    $pdo = new PDO('sqlite:' . portal_db_path(), null, null, [
+        PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES   => false,
+    ]);
+
+    $pdo->exec('PRAGMA journal_mode = WAL;');
+    $pdo->exec('PRAGMA foreign_keys = ON;');
+
+    init_portal_schema($pdo);
+    return $pdo;
+}
+
+function init_portal_schema(PDO $pdo): void
+{
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS settings (
+            setting_key TEXT PRIMARY KEY,
+            setting_value TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS admins (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            full_name TEXT NOT NULL DEFAULT 'ผู้ดูแลระบบ ฝ่ายวิชาการ',
+            role TEXT NOT NULL DEFAULT 'SchoolAdmin',
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS exam_projects (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_project_id INTEGER NOT NULL DEFAULT 0,
+            project_name TEXT NOT NULL,
+            academic_year TEXT NOT NULL,
+            semester TEXT NOT NULL,
+            is_published INTEGER NOT NULL DEFAULT 1,
+            imported_at TEXT NOT NULL,
+            UNIQUE(project_name, academic_year, semester)
+        );
+
+        CREATE TABLE IF NOT EXISTS students (
+            student_id TEXT PRIMARY KEY,
+            citizen_hash TEXT NOT NULL DEFAULT '',
+            citizen_last4_hash TEXT NOT NULL DEFAULT '',
+            student_name TEXT NOT NULL,
+            level TEXT NOT NULL DEFAULT '',
+            room TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS exam_subjects (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            portal_project_id INTEGER NOT NULL,
+            subject_code TEXT NOT NULL,
+            subject_name TEXT NOT NULL,
+            class_level TEXT NOT NULL,
+            teacher_name TEXT NOT NULL DEFAULT '',
+            total_questions INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(portal_project_id, subject_code, class_level),
+            FOREIGN KEY (portal_project_id) REFERENCES exam_projects(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS exam_results (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            portal_project_id INTEGER NOT NULL,
+            subject_code TEXT NOT NULL,
+            student_id TEXT NOT NULL,
+            student_level TEXT NOT NULL DEFAULT '',
+            student_room TEXT NOT NULL DEFAULT '',
+            score REAL NOT NULL,
+            total_questions INTEGER NOT NULL DEFAULT 0,
+            imported_at TEXT NOT NULL,
+            UNIQUE(portal_project_id, subject_code, student_id),
+            FOREIGN KEY (portal_project_id) REFERENCES exam_projects(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_results_student ON exam_results(student_id);
+        CREATE INDEX IF NOT EXISTS idx_results_project_subject ON exam_results(portal_project_id, subject_code);
+
+        CREATE TABLE IF NOT EXISTS import_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            file_name TEXT NOT NULL,
+            imported_by TEXT NOT NULL,
+            projects_count INTEGER NOT NULL DEFAULT 0,
+            subjects_count INTEGER NOT NULL DEFAULT 0,
+            students_count INTEGER NOT NULL DEFAULT 0,
+            results_count INTEGER NOT NULL DEFAULT 0,
+            imported_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS teacher_evaluations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            portal_project_id INTEGER NOT NULL,
+            subject_code TEXT NOT NULL,
+            subject_name TEXT NOT NULL DEFAULT '',
+            teacher_name TEXT NOT NULL DEFAULT '',
+            student_id TEXT NOT NULL,
+            q1 INTEGER NOT NULL,
+            q2 INTEGER NOT NULL,
+            q3 INTEGER NOT NULL,
+            q4 INTEGER NOT NULL,
+            q5 INTEGER NOT NULL,
+            avg_score REAL NOT NULL,
+            comment TEXT NOT NULL DEFAULT '',
+            submitted_ip TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            UNIQUE(portal_project_id, subject_code, student_id),
+            FOREIGN KEY (portal_project_id) REFERENCES exam_projects(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_eval_project_subject ON teacher_evaluations(portal_project_id, subject_code);
+        CREATE INDEX IF NOT EXISTS idx_eval_student ON teacher_evaluations(student_id);
+
+        CREATE TABLE IF NOT EXISTS printed_documents (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            doc_code TEXT NOT NULL UNIQUE,
+            verify_token TEXT NOT NULL UNIQUE,
+            portal_project_id INTEGER NOT NULL,
+            student_id TEXT NOT NULL,
+            student_name TEXT NOT NULL,
+            student_level TEXT NOT NULL DEFAULT '',
+            student_room TEXT NOT NULL DEFAULT '',
+            snapshot_json TEXT NOT NULL,
+            doc_hash TEXT NOT NULL,
+            printed_ip TEXT NOT NULL,
+            printed_network TEXT NOT NULL,
+            printed_device TEXT NOT NULL DEFAULT '',
+            printed_host TEXT NOT NULL DEFAULT '',
+            printed_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_docs_student ON printed_documents(student_id);
+        CREATE INDEX IF NOT EXISTS idx_docs_token ON printed_documents(verify_token);
+    ");
+
+    // Ensure hash columns exist on previously created portal.sqlite files
+    $stuCols = [];
+    foreach ($pdo->query('PRAGMA table_info(students)')->fetchAll() as $col) {
+        $stuCols[strtolower((string)$col['name'])] = true;
+    }
+    if (!isset($stuCols['citizen_hash'])) {
+        $pdo->exec("ALTER TABLE students ADD COLUMN citizen_hash TEXT NOT NULL DEFAULT ''");
+    }
+    if (!isset($stuCols['citizen_last4_hash'])) {
+        $pdo->exec("ALTER TABLE students ADD COLUMN citizen_last4_hash TEXT NOT NULL DEFAULT ''");
+    }
+
+    // Seed default settings if missing
+    $stmt = $pdo->prepare('INSERT OR IGNORE INTO settings (setting_key, setting_value) VALUES (:k, :v)');
+    foreach (default_portal_settings() as $k => $v) {
+        $stmt->execute([':k' => $k, ':v' => $v]);
+    }
+}
+
+function get_settings(bool $refresh = false): array
+{
+    static $cache = null;
+    if ($cache !== null && !$refresh) {
+        return $cache;
+    }
+
+    $defaults = default_portal_settings();
+    $rows = db()->query('SELECT setting_key, setting_value FROM settings')->fetchAll();
+    foreach ($rows as $row) {
+        $defaults[$row['setting_key']] = $row['setting_value'];
+    }
+    $cache = $defaults;
+    return $cache;
+}
+
+function set_setting(string $key, string $value): void
+{
+    $stmt = db()->prepare('INSERT INTO settings (setting_key, setting_value) VALUES (:k, :v) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value');
+    $stmt->execute([':k' => $key, ':v' => $value]);
+    get_settings(true);
+}
+
+function save_settings(array $pairs): void
+{
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare('INSERT INTO settings (setting_key, setting_value) VALUES (:k, :v) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value');
+        foreach ($pairs as $k => $v) {
+            $stmt->execute([':k' => (string)$k, ':v' => (string)$v]);
+        }
+        $pdo->commit();
+        get_settings(true);
+    } catch (Throwable $ex) {
+        $pdo->rollBack();
+        throw $ex;
+    }
+}
+
+function portal_has_admin(): bool
+{
+    $count = (int)db()->query('SELECT COUNT(*) FROM admins')->fetchColumn();
+    return $count > 0;
+}
+
