@@ -149,6 +149,7 @@ function render_public_footer(): void
             <a href="student_login.php"><?= svg_icon('user', 14) ?> ตรวจสอบผลสอบนักเรียน</a>
             <a href="verify.php"><?= svg_icon('verified', 14) ?> ตรวจสอบความถูกต้องของเอกสาร</a>
             <a href="admin_login.php"><?= svg_icon('shield', 14) ?> ระบบจัดการฝ่ายวิชาการ</a>
+            <a href="about.php"><?= svg_icon('info', 14) ?> เกี่ยวกับระบบ &amp; ผู้พัฒนา</a>
         </div>
     </div>
     <div class="footer-bottom">
@@ -198,6 +199,9 @@ function render_admin_layout_start(string $pageTitle, string $activeMenu): void
             </a>
             <a href="settings.php" class="admin-nav-item <?= $activeMenu === 'settings' ? 'active' : '' ?>">
                 <?= svg_icon('settings', 18) ?> <span>5. ตั้งค่าหน้าเว็บ &amp; ฟอร์มพิมพ์</span>
+            </a>
+            <a href="about.php" class="admin-nav-item <?= $activeMenu === 'about' ? 'active' : '' ?>">
+                <?= svg_icon('info', 18) ?> <span>6. เกี่ยวกับระบบ &amp; ผู้พัฒนา</span>
             </a>
 
             <div class="admin-nav-label" style="margin-top:18px;">หน้าเว็บไซต์</div>
