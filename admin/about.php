@@ -114,3 +114,4 @@ render_admin_layout_start('เกี่ยวกับระบบและผ�
 </div>
 
 <?php render_admin_layout_end(); ?>
+

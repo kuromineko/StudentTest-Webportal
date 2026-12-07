@@ -96,3 +96,4 @@ render_head('เกี่ยวกับระบบและผู้พัฒ�
 </main>
 
 <?php render_public_footer(); ?>
+

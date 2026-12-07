@@ -1,0 +1,69 @@
+name: Package and Publish Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${{ github.ref_name }}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Build Hosting-Ready Release ZIP & SHA-256
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          mkdir -p /tmp/release-stage /tmp/release-out
+          rsync -av --exclude='.git' --exclude='.github' --exclude='.gitignore' ./ /tmp/release-stage/
+          (cd /tmp/release-stage && zip -r "/tmp/release-out/StudentTest-Webportal-${TAG}.zip" .)
+          (cd /tmp/release-out && sha256sum "StudentTest-Webportal-${TAG}.zip" > SHA256SUMS.txt)
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          cat <<'EOF' | sed "s/__TAG__/${TAG}/g" > /tmp/release-out/NOTES.md
+          # StudentTest Web Portal __TAG__ (PHP — Shared Hosting Ready)
+
+          ระบบเว็บไซต์ประกาศผลสอบออนไลน์ ดูประวัติผลคะแนนย้อนหลัง ประเมินครูผู้สอน และพิมพ์ใบรายงานผลการสอบทางการ A4 (ฟอนต์ TH SarabunPSK พร้อม QR Code ตรวจสอบเอกสาร) พัฒนาโดย **kuromineko_dev** เผยแพร่ภายใต้สัญญาอนุญาต **MIT License** (ใช้งานฟรีเต็มรูปแบบและพัฒนาต่อยอดได้โดยไม่มีเงื่อนไข)
+
+          ## วิธีติดตั้งบน Hosting ของโรงเรียน
+          1. ดาวน์โหลดไฟล์ **`StudentTest-Webportal-__TAG__.zip`** ด้านล่าง
+          2. แตกไฟล์อัปโหลดลงใน `public_html/` หรือโฟลเดอร์ย่อย (ไม่ต้องติดตั้ง Composer, npm หรือ MySQL — รองรับ PHP 7.4–8.5 + `pdo_sqlite`)
+          3. เปิดเว็บไซต์ผ่านเบราว์เซอร์เพื่อตั้งค่าเริ่มต้นครั้งแรก (`setup.php`) และนำเข้าไฟล์ Web-Export `.STDB` จากเมนู 5 ของโปรแกรม [StudentTest Desktop](https://github.com/kuromineko/student-test)
+
+          ## ไฮไลต์เวอร์ชัน __TAG__
+          - **Zero-Dependency Shared Hosting**: ใช้ฐานข้อมูล SQLite ในตัวและอ่านไฟล์ Web-Export `.STDB` จากเมนู 5 ได้โดยตรง (รองรับทั้ง DB ตั้งต้น, แยกรายการสอบ และรวมทุกการสอบ)
+          - **ความปลอดภัยและ PDPA**: ปฏิเสธไฟล์หลักของโรงเรียน/ครูโดยอัตโนมัติ และตรวจสอบสิทธิ์นักเรียนผ่าน SHA-256 Hash เท่านั้น
+          - **ระบบประเมินครูผู้สอนก่อนดูคะแนนแต่ละวิชา**: พร้อมหน้าสรุปผลประเมินรายวิชา/รายครู และส่งออก CSV ในหลังบ้านฝ่ายวิชาการ
+          - **ฟอร์มรายงานผลการสอบทางการขนาด A4 (`TH SarabunPSK`)**: แสดงวัน-เวลาพิมพ์ถึงวินาที, เครือข่าย/IP ที่สั่งพิมพ์, QR Code แบบ Vector SVG ในตัว และหน้าตรวจสอบเอกสารสาธารณะ (`verify.php`) ด้วย SHA-256
+          - **ปรับแต่งหน้าเว็บได้ทุกหน้า + หน้า About เชิดชูผู้พัฒนา**: ธีมสี 5 ชุดสำเร็จรูป, โลโก้, แบนเนอร์, หัวข้อประเมิน, ฟอร์ม A4 และชื่อเครือข่ายตามช่วง IP
+          EOF
+
+          gh release create "${TAG}" \
+            "/tmp/release-out/StudentTest-Webportal-${TAG}.zip" \
+            "/tmp/release-out/SHA256SUMS.txt" \
+            --title "StudentTest Web Portal ${TAG} (PHP)" \
+            --notes-file /tmp/release-out/NOTES.md
