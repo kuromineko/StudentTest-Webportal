@@ -43,7 +43,7 @@ function default_portal_settings(): array
         'home_announcement_title'   => 'ประกาศจากกลุ่มบริหารงานวิชาการ',
         'home_announcement_body'    => "นักเรียนสามารถเข้าสู่ระบบเพื่อตรวจสอบผลคะแนนสอบและดูประวัติย้อนหลังได้ทันที\nหากพบข้อมูลชื่อ-สกุล หรือคะแนนสอบไม่ถูกต้อง กรุณาติดต่อครูประจำวิชาหรือห้องวิชาการภายใน 7 วันหลังประกาศผล",
         'home_show_stats'           => '1',
-        'footer_text'               => 'ระบบตรวจสอบผลการสอบออนไลน์ พัฒนาร่วมกับ StudentTest Open Source',
+        'footer_text'               => 'ระบบตรวจสอบผลการสอบออนไลน์ พัฒนาร่วมกับ StudentTest Open Source โดย kuromineko_dev',
 
         // หน้า Login นักเรียน
         'login_title'               => 'เข้าสู่ระบบตรวจสอบผลสอบ',

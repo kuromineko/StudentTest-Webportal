@@ -132,5 +132,6 @@ StudentTest-Webportal/
 
 ## โครงการที่เกี่ยวข้องและสัญญาอนุญาต
 
+- **ผู้พัฒนา (Developer)**: `kuromineko_dev`
 - **โปรแกรมหลักสำหรับเดสก์ท็อป (Windows WPF / OMR)**: [kuromineko/student-test](https://github.com/kuromineko/student-test)
 - **สัญญาอนุญาต (License)**: เผยแพร่ภายใต้สัญญาอนุญาต [MIT License](LICENSE)
