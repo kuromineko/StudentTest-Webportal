@@ -871,7 +871,17 @@
                 setFallbackUsed = true;
             }
         }
-        var activeKey = (!multiSetMarked && answerKeys[usedSet]) ? answerKeys[usedSet] : [];
+        var activeKey = [];
+        if (!multiSetMarked && answerKeys[usedSet]) {
+            var rawKey = answerKeys[usedSet];
+            if (Array.isArray(rawKey)) {
+                activeKey = rawKey;
+            } else if (typeof rawKey === 'object') {
+                activeKey = Object.keys(rawKey)
+                    .sort(function (a, b) { return parseInt(a, 10) - parseInt(b, 10); })
+                    .map(function (k) { return rawKey[k]; });
+            }
+        }
 
         // =====================================================================
         // 3. QUESTION BOX (704 x qBoxH): 1..100 Questions (25/col, 1..4 cols, Choices 1-2-3-4)
@@ -886,6 +896,7 @@
         var wrongCount = 0;
         var blankCount = 0;
         var multiCount = 0;
+        var unkeyedCount = 0;
 
         for (var q = 0; q < totalQ; q++) {
             var col = Math.floor(q / itemsPerCol);
@@ -942,6 +953,7 @@
                         drawCircle(qWarp.ctx, bx + (expected - 1) * 28.0, qcy, 9.0, '#2563EB', 2.2, 'rgba(37,99,235,0.18)');
                     }
                 } else {
+                    unkeyedCount++;
                     status = 'marked';
                     drawCircle(qWarp.ctx, marked[0].x, marked[0].y, 9.5, '#0284C7', 2.4);
                 }
@@ -984,6 +996,7 @@
             wrongCount: wrongCount,
             blankCount: blankCount,
             multiCount: multiCount,
+            unkeyedCount: unkeyedCount,
             answers: answers,
             previewDataUrl: outCanvas.toDataURL('image/jpeg', 0.88)
         };

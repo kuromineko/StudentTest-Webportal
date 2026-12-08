@@ -34,7 +34,10 @@ $classLevel    = (string)$activeSubject['class_level'];
 $rawTotalQ     = (int)$activeSubject['total_questions'];
 $subjectTotalQ = $rawTotalQ > 0 ? min(100, $rawTotalQ) : 50;
 $sheetPreset   = trim((string)($_GET['sheet_questions'] ?? 'auto'));
-if ($sheetPreset !== '' && $sheetPreset !== 'auto' && ctype_digit($sheetPreset)) {
+if ($sheetPreset === 'custom') {
+    $customQ = (int)($_GET['custom_questions'] ?? $subjectTotalQ);
+    $totalQ  = max(1, min(100, $customQ > 0 ? $customQ : $subjectTotalQ));
+} elseif ($sheetPreset !== '' && $sheetPreset !== 'auto' && ctype_digit($sheetPreset)) {
     $totalQ = max(1, min(100, (int)$sheetPreset));
 } else {
     $totalQ = $subjectTotalQ;

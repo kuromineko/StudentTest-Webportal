@@ -20,13 +20,26 @@ $classLevel    = (string)$activeSubject['class_level'];
 $rawTotalQ     = (int)$activeSubject['total_questions'];
 $subjectTotalQ = $rawTotalQ > 0 ? min(100, $rawTotalQ) : 50;
 
-// เลือกจำนวนข้อบนกระดาษคำตอบ (ตามข้อสอบจริง หรือแบบมาตรฐาน 20 / 50 / 80 / 100 ข้อ)
-$sheetPreset = trim((string)($_GET['sheet_questions'] ?? 'auto'));
-$allowedPresets = ['auto', '20', '50', '80', '100'];
+// เลือกจำนวนข้อบนกระดาษคำตอบ (ตามข้อสอบจริง, แบบมาตรฐาน 10/20/25/50/80/100 ข้อ หรือกำหนดเอง 1-100 ข้อ)
+$sheetPreset    = trim((string)($_GET['sheet_questions'] ?? 'auto'));
+$allowedPresets = ['auto', '10', '20', '25', '50', '80', '100', 'custom'];
+$customQRaw     = (int)($_GET['custom_questions'] ?? 0);
 if (!in_array($sheetPreset, $allowedPresets, true)) {
-    $sheetPreset = 'auto';
+    if (ctype_digit($sheetPreset) && (int)$sheetPreset >= 1 && (int)$sheetPreset <= 100) {
+        $customQRaw  = (int)$sheetPreset;
+        $sheetPreset = 'custom';
+    } else {
+        $sheetPreset = 'auto';
+    }
 }
-$totalQ    = ($sheetPreset === 'auto') ? $subjectTotalQ : (int)$sheetPreset;
+$customQuestions = ($customQRaw >= 1 && $customQRaw <= 100) ? $customQRaw : $subjectTotalQ;
+if ($sheetPreset === 'auto') {
+    $totalQ = $subjectTotalQ;
+} elseif ($sheetPreset === 'custom') {
+    $totalQ = $customQuestions;
+} else {
+    $totalQ = (int)$sheetPreset;
+}
 $totalCols = max(1, (int)ceil($totalQ / 25));
 
 // ห้องเรียนในระดับชั้นนี้
@@ -133,11 +146,19 @@ render_teacher_layout_start('สร้างกระดาษคำตอบ OM
                     <label class="form-label">รูปแบบจำนวนข้อบนกระดาษคำตอบ</label>
                     <select name="sheet_questions" id="sheetQuestionsSelect" class="form-control">
                         <option value="auto" <?= $sheetPreset === 'auto' ? 'selected' : '' ?>>ตามจำนวนข้อสอบจริงของวิชา (<?= $subjectTotalQ ?> ข้อ · <?= max(1, (int)ceil($subjectTotalQ / 25)) ?> คอลัมน์)</option>
+                        <option value="10" <?= $sheetPreset === '10' ? 'selected' : '' ?>>แบบ 10 ข้อ (1 คอลัมน์ · เหมาะกับทดสอบย่อย/ท้ายคาบ)</option>
                         <option value="20" <?= $sheetPreset === '20' ? 'selected' : '' ?>>แบบ 20 ข้อ (1 คอลัมน์ · เหมาะกับเก็บคะแนน/ฝึกฝน)</option>
+                        <option value="25" <?= $sheetPreset === '25' ? 'selected' : '' ?>>แบบ 25 ข้อ (1 คอลัมน์เต็ม · มาตรฐานทดสอบย่อย)</option>
                         <option value="50" <?= $sheetPreset === '50' ? 'selected' : '' ?>>แบบ 50 ข้อ (2 คอลัมน์ · มาตรฐานกลางภาค/ปลายภาค)</option>
                         <option value="80" <?= $sheetPreset === '80' ? 'selected' : '' ?>>แบบ 80 ข้อ (4 คอลัมน์)</option>
                         <option value="100" <?= $sheetPreset === '100' ? 'selected' : '' ?>>แบบ 100 ข้อ (4 คอลัมน์เต็มแผ่น · มาตรฐานสอบใหญ่)</option>
+                        <option value="custom" <?= $sheetPreset === 'custom' ? 'selected' : '' ?>>กำหนดเอง (ระบุจำนวนข้อ 1–100 ข้อ)</option>
                     </select>
+                    <div id="customQuestionsWrap" style="<?= $sheetPreset === 'custom' ? 'display:flex;' : 'display:none;' ?> align-items:center; gap:8px; margin-top:8px;">
+                        <input type="number" name="custom_questions" id="customQuestionsInput" class="form-control" min="1" max="100" value="<?= $customQuestions ?>" style="width:110px;" placeholder="1–100">
+                        <span id="customColsHint" style="font-size:12.5px; color:var(--text-muted); flex:1;">ข้อ (<?= max(1, (int)ceil($customQuestions / 25)) ?> คอลัมน์ · สูงสุด 100)</span>
+                        <button type="button" id="btnApplyCustomQ" class="btn btn-secondary btn-sm">ใช้จำนวนนี้</button>
+                    </div>
                 </div>
 
                 <div class="form-grid-2">
@@ -225,8 +246,8 @@ render_teacher_layout_start('สร้างกระดาษคำตอบ OM
         <div class="card-header">
             <h2><?= svg_icon('eye', 18) ?> พรีวิวกระดาษคำตอบ OMR (ขนาดมาตรฐาน 794×1123 เหมือน Desktop)</h2>
             <div style="display:flex; gap:6px;">
-                <a href="answer_sheet.php?es_id=<?= $esId ?>&theme=<?= urlencode($themeColor) ?>&sheet_questions=<?= urlencode($sheetPreset) ?>&preview_mode=student" class="btn <?= $previewMode !== 'blank' ? 'btn-primary' : 'btn-secondary' ?> btn-sm">ตัวอย่างนักเรียน</a>
-                <a href="answer_sheet.php?es_id=<?= $esId ?>&theme=<?= urlencode($themeColor) ?>&sheet_questions=<?= urlencode($sheetPreset) ?>&preview_mode=blank" class="btn <?= $previewMode === 'blank' ? 'btn-primary' : 'btn-secondary' ?> btn-sm">Template เปล่า</a>
+                <a href="answer_sheet.php?es_id=<?= $esId ?>&theme=<?= urlencode($themeColor) ?>&sheet_questions=<?= urlencode($sheetPreset) ?>&custom_questions=<?= $customQuestions ?>&preview_mode=student" class="btn <?= $previewMode !== 'blank' ? 'btn-primary' : 'btn-secondary' ?> btn-sm">ตัวอย่างนักเรียน</a>
+                <a href="answer_sheet.php?es_id=<?= $esId ?>&theme=<?= urlencode($themeColor) ?>&sheet_questions=<?= urlencode($sheetPreset) ?>&custom_questions=<?= $customQuestions ?>&preview_mode=blank" class="btn <?= $previewMode === 'blank' ? 'btn-primary' : 'btn-secondary' ?> btn-sm">Template เปล่า</a>
             </div>
         </div>
         <div class="card-body" style="background:#DCE4EE; padding:18px; display:flex; justify-content:center;">
@@ -245,28 +266,58 @@ render_teacher_layout_start('สร้างกระดาษคำตอบ OM
     var urlSelf  = '<?= e(portal_url('answer_sheet.php')) ?>';
     var urlPrint = '<?= e(portal_url('answer_sheet_print.php')) ?>';
 
-    document.getElementById('btnUpdatePreview').addEventListener('click', function () {
+    var elSheetSel   = document.getElementById('sheetQuestionsSelect');
+    var elCustomWrap = document.getElementById('customQuestionsWrap');
+    var elCustomInp  = document.getElementById('customQuestionsInput');
+    var elCustomHint = document.getElementById('customColsHint');
+
+    function clampCustomQ() {
+        if (elSheetSel.value === 'custom') {
+            elCustomInp.value = Math.max(1, Math.min(100, parseInt(elCustomInp.value, 10) || 1));
+        }
+    }
+
+    function updateCustomHint() {
+        var v = Math.max(1, Math.min(100, parseInt(elCustomInp.value, 10) || 1));
+        var cols = Math.max(1, Math.ceil(v / 25));
+        elCustomHint.textContent = 'ข้อ (' + cols + ' คอลัมน์ · สูงสุด 100)';
+    }
+
+    function submitSelf() {
+        clampCustomQ();
         blankInput.value = '0';
         form.action = urlSelf;
         form.target = '_self';
         form.submit();
+    }
+
+    document.getElementById('btnUpdatePreview').addEventListener('click', submitSelf);
+    document.getElementById('themeSelect').addEventListener('change', submitSelf);
+
+    elSheetSel.addEventListener('change', function () {
+        if (this.value === 'custom') {
+            elCustomWrap.style.display = 'flex';
+            updateCustomHint();
+            elCustomInp.focus();
+            elCustomInp.select();
+        } else {
+            elCustomWrap.style.display = 'none';
+            submitSelf();
+        }
     });
 
-    document.getElementById('themeSelect').addEventListener('change', function () {
-        blankInput.value = '0';
-        form.action = urlSelf;
-        form.target = '_self';
-        form.submit();
+    elCustomInp.addEventListener('input', updateCustomHint);
+    elCustomInp.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') {
+            ev.preventDefault();
+            submitSelf();
+        }
     });
 
-    document.getElementById('sheetQuestionsSelect').addEventListener('change', function () {
-        blankInput.value = '0';
-        form.action = urlSelf;
-        form.target = '_self';
-        form.submit();
-    });
+    document.getElementById('btnApplyCustomQ').addEventListener('click', submitSelf);
 
     document.getElementById('btnPrintBlankTemplate').addEventListener('click', function () {
+        clampCustomQ();
         blankInput.value = '1';
         form.action = urlPrint;
         form.target = '_blank';
@@ -274,6 +325,7 @@ render_teacher_layout_start('สร้างกระดาษคำตอบ OM
     });
 
     document.getElementById('btnPrintFull').addEventListener('click', function () {
+        clampCustomQ();
         blankInput.value = '0';
         form.action = urlPrint;
         form.target = '_blank';

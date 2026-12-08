@@ -12,7 +12,7 @@ render_admin_layout_start('เกี่ยวกับระบบและผ�
             <img src="../assets/img/app-icon.png" alt="StudentTest Icon" style="width:82px; height:82px; border-radius:18px; box-shadow:0 10px 24px rgba(0,0,0,0.28); flex-shrink:0;">
             <div style="flex:1; min-width:240px;">
                 <div style="display:inline-flex; align-items:center; gap:6px; background:rgba(255,255,255,0.14); border:1px solid rgba(255,255,255,0.26); padding:4px 12px; border-radius:999px; font-size:12px; color:#FFE79A; font-weight:600; margin-bottom:8px;">
-                    <?= svg_icon('verified', 14) ?> Open Source Software · MIT License · Version 2.0 (All-in-One)
+                    <?= svg_icon('verified', 14) ?> Open Source Software · MIT License · Version 2.2.1 (All-in-One)
                 </div>
                 <h2 style="margin:0 0 6px; font-size:24px; color:#fff;">StudentTest &amp; StudentTest Web Portal</h2>
                 <p style="margin:0; font-size:14.5px; color:rgba(255,255,255,0.88);">
@@ -106,7 +106,7 @@ render_admin_layout_start('เกี่ยวกับระบบและผ�
             <div class="audit-item" style="margin-bottom:0;">
                 <div class="audit-label"><?= svg_icon('info', 14) ?> สภาพแวดล้อมเซิร์ฟเวอร์ปัจจุบัน</div>
                 <div class="audit-val" style="font-size:13px;">
-                    PHP <?= e(PHP_VERSION) ?> · PDO SQLite <?= extension_loaded('pdo_sqlite') ? 'พร้อมใช้งาน' : 'ไม่พบ' ?> · ZipArchive <?= class_exists('ZipArchive') ? 'พร้อมใช้งาน' : 'ใช้ CSV' ?> · StudentTest Web Portal v2.0
+                    PHP <?= e(PHP_VERSION) ?> · PDO SQLite <?= extension_loaded('pdo_sqlite') ? 'พร้อมใช้งาน' : 'ไม่พบ' ?> · ZipArchive <?= class_exists('ZipArchive') ? 'พร้อมใช้งาน' : 'ใช้ CSV' ?> · StudentTest Web Portal v2.2.1
                 </div>
             </div>
         </div>

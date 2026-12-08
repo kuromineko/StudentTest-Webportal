@@ -25,7 +25,22 @@ $kStmt = $pdo->prepare('SELECT test_set, answers_csv, total_questions FROM answe
 $kStmt->execute([':pid' => $projectId, ':sc' => $subjectCode, ':lvl' => $classLevel]);
 $answerKeysMap = [];
 foreach ($kStmt->fetchAll() as $kr) {
-    $arr = array_map('intval', array_values(array_filter(explode(',', (string)$kr['answers_csv']), 'strlen')));
+    $parts = array_values(array_filter(array_map('trim', explode(',', (string)$kr['answers_csv'])), 'strlen'));
+    $arr   = [];
+    foreach ($parts as $tok) {
+        $lt = function_exists('mb_strtolower') ? mb_strtolower($tok, 'UTF-8') : strtolower($tok);
+        if ($lt === '1' || $lt === 'ก' || $lt === 'a') {
+            $arr[] = 1;
+        } elseif ($lt === '2' || $lt === 'ข' || $lt === 'b') {
+            $arr[] = 2;
+        } elseif ($lt === '3' || $lt === 'ค' || $lt === 'c') {
+            $arr[] = 3;
+        } elseif ($lt === '4' || $lt === 'ง' || $lt === 'd') {
+            $arr[] = 4;
+        } else {
+            $arr[] = (int)$tok;
+        }
+    }
     if (!empty($arr)) {
         $answerKeysMap[(int)$kr['test_set']] = $arr;
     }
@@ -119,12 +134,17 @@ render_teacher_layout_start('ตรวจข้อสอบ OMR อัตโน�
                     <label class="form-label">แบบกระดาษคำตอบที่ใช้พิมพ์ (ข้อสอบจริง <?= $totalQ ?> ข้อ)</label>
                     <select id="omrSheetQuestions" class="form-control">
                         <option value="<?= $totalQ ?>">ตามจำนวนข้อจริง (<?= $totalQ ?> ข้อ · <?= $totalCols ?> คอลัมน์)</option>
-                        <?php foreach ([20 => '1 คอลัมน์', 50 => '2 คอลัมน์', 80 => '4 คอลัมน์', 100 => '4 คอลัมน์เต็มแผ่น'] as $optQ => $optDesc): ?>
+                        <?php foreach ([10 => '1 คอลัมน์', 20 => '1 คอลัมน์', 25 => '1 คอลัมน์เต็ม', 50 => '2 คอลัมน์', 80 => '4 คอลัมน์', 100 => '4 คอลัมน์เต็มแผ่น'] as $optQ => $optDesc): ?>
                             <?php if ($optQ >= $totalQ && $optQ !== $totalQ): ?>
                                 <option value="<?= $optQ ?>">แบบ <?= $optQ ?> ข้อ (<?= $optDesc ?>)</option>
                             <?php endif; ?>
                         <?php endforeach; ?>
+                        <option value="custom">กำหนดเอง (1–100 ข้อ)</option>
                     </select>
+                    <div id="omrCustomSheetWrap" style="display:none; align-items:center; gap:6px; margin-top:6px;">
+                        <input type="number" id="omrCustomSheetQ" class="form-control" min="<?= $totalQ ?>" max="100" value="<?= max($totalQ, 25) ?>" style="width:92px; padding:4px 8px;">
+                        <span id="omrCustomSheetHint" style="font-size:12px; color:var(--text-muted);">ข้อ (<?= max(1, (int)ceil(max($totalQ, 25) / 25)) ?> คอลัมน์)</span>
+                    </div>
                 </div>
                 <div class="form-group" style="margin-bottom:0;">
                     <label class="form-label">ความไวในการอ่านรอยฝน: <strong id="thrValLabel">0.28</strong></label>
@@ -283,12 +303,15 @@ render_teacher_layout_start('ตรวจข้อสอบ OMR อัตโน�
         esId: <?= $esId ?>,
         totalQuestions: <?= $totalQ ?>,
         csrf: <?= json_encode(csrf_token()) ?>,
-        answerKeys: <?= json_encode($answerKeysMap, JSON_FORCE_OBJECT) ?>,
-        students: <?= json_encode($studentLookup, JSON_UNESCAPED_UNICODE) ?>
+        answerKeys: <?= json_encode((object)$answerKeysMap) ?>,
+        students: <?= json_encode((object)$studentLookup, JSON_UNESCAPED_UNICODE) ?>
     };
 
-    var elSheetQ    = document.getElementById('omrSheetQuestions');
-    var elThreshold = document.getElementById('omrThreshold');
+    var elSheetQ      = document.getElementById('omrSheetQuestions');
+    var elCustomWrap  = document.getElementById('omrCustomSheetWrap');
+    var elCustomQ     = document.getElementById('omrCustomSheetQ');
+    var elCustomHint  = document.getElementById('omrCustomSheetHint');
+    var elThreshold   = document.getElementById('omrThreshold');
     var elThrLabel  = document.getElementById('thrValLabel');
     var elAutoSave  = document.getElementById('omrAutoSave');
     var elFileInput = document.getElementById('omrFileInput');
@@ -311,6 +334,30 @@ render_teacher_layout_start('ตรวจข้อสอบ OMR อัตโน�
     elThreshold.addEventListener('input', function () {
         elThrLabel.textContent = parseFloat(this.value).toFixed(2);
     });
+
+    function updateOmrCustomHint() {
+        var v = Math.max(CONFIG.totalQuestions, Math.min(100, parseInt(elCustomQ.value, 10) || CONFIG.totalQuestions));
+        var cols = Math.max(1, Math.ceil(v / 25));
+        elCustomHint.textContent = 'ข้อ (' + cols + ' คอลัมน์)';
+    }
+
+    elSheetQ.addEventListener('change', function () {
+        if (this.value === 'custom') {
+            elCustomWrap.style.display = 'flex';
+            updateOmrCustomHint();
+            elCustomQ.focus();
+            elCustomQ.select();
+        } else {
+            elCustomWrap.style.display = 'none';
+        }
+    });
+
+    elCustomQ.addEventListener('input', updateOmrCustomHint);
+
+    function getSelectedSheetQ() {
+        var raw = (elSheetQ.value === 'custom') ? elCustomQ.value : elSheetQ.value;
+        return Math.max(CONFIG.totalQuestions, Math.min(100, parseInt(raw, 10) || CONFIG.totalQuestions));
+    }
 
     function setStatus(type, text) {
         elStatus.className = 'alert alert-' + type;
@@ -363,7 +410,7 @@ render_teacher_layout_start('ตรวจข้อสอบ OMR อัตโน�
 
     async function runScanOnElement(el, sourceLabel, isBatch) {
         lastLoadedSource = el;
-        var printedSheetQ = Math.max(CONFIG.totalQuestions, Math.min(100, parseInt(elSheetQ.value, 10) || CONFIG.totalQuestions));
+        var printedSheetQ = getSelectedSheetQ();
         var res = StOmrEngine.scanSheet(el, {
             totalQuestions: CONFIG.totalQuestions,
             sheetQuestions: printedSheetQ,
@@ -394,6 +441,7 @@ render_teacher_layout_start('ตรวจข้อสอบ OMR อัตโน�
         if (res.isVoid) flags.push('ฝนช่องยกเลิกกระดาษ (ย) — ข้ามการบันทึกอัตโนมัติ');
         if (res.multiSetMarked) flags.push('ฝนรหัสชุดข้อสอบมากกว่า 1 ชุด');
         if (res.setFallbackUsed) flags.push('ไม่พบชุดข้อสอบที่ฝน — ใช้เฉลยชุดที่ ' + res.usedSet);
+        if (res.unkeyedCount > 0) flags.push('ไม่มีเฉลย ' + res.unkeyedCount + ' ข้อ');
 
         elResInfo.innerHTML = matched
             ? '<strong style="color:#15803D;">พบในทะเบียน: ' + matched.name + ' (' + matched.room + ')</strong>'
