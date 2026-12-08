@@ -5,7 +5,7 @@ $teacher  = require_teacher('../');
 $pdo      = db();
 $assigned = get_teacher_assigned_subjects((string)$teacher['teacher_code']);
 
-$esId = isset($_GET['es_id']) ? (int)$_GET['es_id'] : 0;
+$esId          = isset($_GET['es_id']) ? (int)$_GET['es_id'] : 0;
 $activeSubject = resolve_teacher_exam_subject($esId, $teacher);
 
 if (!$activeSubject) {
@@ -41,15 +41,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $numSets        = max(1, min(6, (int)($_POST['num_sets'] ?? 2)));
-        $pickCount      = max(1, min($bankCount, (int)($_POST['question_count'] ?? min($bankCount, max(1, (int)$activeSubject['total_questions'])))));
+        $pickCount      = max(1, min(100, min($bankCount, (int)($_POST['question_count'] ?? min($bankCount, max(1, (int)$activeSubject['total_questions']))))));
         $shuffleQ       = !empty($_POST['shuffle_questions']);
         $shuffleChoices = !empty($_POST['shuffle_choices']);
         $examMinutes    = max(10, min(300, (int)($_POST['exam_minutes'] ?? 60)));
-        $instructions   = trim((string)($_POST['instructions'] ?? ''));
+        $examType       = trim((string)($_POST['exam_type'] ?? 'กลางภาค'));
+        if (!in_array($examType, ['ท้ายหน่วย', 'กลางภาค', 'ปลายภาค'], true)) {
+            $examType = 'กลางภาค';
+        }
+        $instructions = trim((string)($_POST['instructions'] ?? 'ให้นักเรียนเลือกคำตอบที่ถูกต้องที่สุดเพียงข้อเดียว แล้วระบายลงในกระดาษคำตอบ'));
 
         $pdo->beginTransaction();
         try {
-            // ลบชุดที่เกินจำนวนชุดใหม่ (ถ้ามี)
             $pdo->prepare('DELETE FROM answer_keys WHERE portal_project_id = :pid AND subject_code = :sc AND class_level = :lvl AND test_set > :maxs')
                 ->execute([':pid' => $projectId, ':sc' => $subjectCode, ':lvl' => $classLevel, ':maxs' => $numSets]);
 
@@ -73,6 +76,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $ansList   = [];
                 $orderMeta = [
+                    'exam_type'    => $examType,
                     'minutes'      => $examMinutes,
                     'instructions' => $instructions,
                     'items'        => [],
@@ -83,9 +87,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($shuffleChoices && ($set > 1 || !empty($_POST['shuffle_set1']))) {
                         shuffle($choiceIdx);
                     }
-                    $origCorrect = (int)$qRow['correct_answer'];
+                    $origCorrect   = (int)$qRow['correct_answer'];
                     $mappedCorrect = array_search($origCorrect, $choiceIdx, true);
-                    $newAns = ($mappedCorrect !== false) ? ($mappedCorrect + 1) : 1;
+                    $newAns        = ($mappedCorrect !== false) ? ($mappedCorrect + 1) : 1;
 
                     $ansList[] = $newAns;
                     $orderMeta['items'][] = [
@@ -108,21 +112,56 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ]);
             }
 
-            // อัปเดตจำนวนข้อสอบของรายวิชาให้ตรงกัน
             $pdo->prepare('UPDATE exam_subjects SET total_questions = :tot WHERE id = :id')
                 ->execute([':tot' => $pickCount, ':id' => $esId]);
 
             $pdo->commit();
-            set_flash('success', "สร้างชุดข้อสอบสุ่มและบันทึกเฉลยเรียบร้อยแล้วจำนวน {$numSets} ชุด (ชุดละ {$pickCount} ข้อ) พร้อมพิมพ์และตรวจ OMR ทันที");
+            set_flash('success', "สุ่มชุดข้อสอบและบันทึกเฉลยเรียบร้อยแล้วจำนวน {$numSets} ชุด (ชุดละ {$pickCount} ข้อ · ประเภท{$examType}) พร้อมพิมพ์และตรวจ OMR ทันที");
         } catch (Throwable $ex) {
             $pdo->rollBack();
             set_flash('error', 'เกิดข้อผิดพลาดระหว่างสร้างชุดข้อสอบ: ' . $ex->getMessage());
         }
+    } elseif ($action === 'update_paper_meta') {
+        // อัปเดตประเภทการสอบ / เวลาสอบ / คำชี้แจง โดยไม่สุ่มข้อสอบใหม่ (ตรง Desktop: อัปเดตพรีวิวไม่สุ่มใหม่)
+        $examMinutes = max(10, min(300, (int)($_POST['exam_minutes'] ?? 60)));
+        $examType    = trim((string)($_POST['exam_type'] ?? 'กลางภาค'));
+        if (!in_array($examType, ['ท้ายหน่วย', 'กลางภาค', 'ปลายภาค'], true)) {
+            $examType = 'กลางภาค';
+        }
+        $instructions = trim((string)($_POST['instructions'] ?? ''));
+
+        $kAll = $pdo->prepare('SELECT id, question_order_json FROM answer_keys WHERE portal_project_id = :pid AND subject_code = :sc AND class_level = :lvl');
+        $kAll->execute([':pid' => $projectId, ':sc' => $subjectCode, ':lvl' => $classLevel]);
+        $rows = $kAll->fetchAll();
+
+        if (empty($rows)) {
+            set_flash('warning', 'ยังไม่มีชุดข้อสอบที่บันทึกไว้ กรุณากด "สุ่มชุดข้อสอบ & บันทึกเฉลย" ก่อน');
+        } else {
+            $upd = $pdo->prepare('UPDATE answer_keys SET question_order_json = :ord, updated_at = :t WHERE id = :id');
+            foreach ($rows as $r) {
+                $meta = json_decode((string)$r['question_order_json'], true);
+                if (!is_array($meta)) {
+                    $meta = ['items' => []];
+                }
+                $meta['exam_type']    = $examType;
+                $meta['minutes']      = $examMinutes;
+                $meta['instructions'] = $instructions;
+                $upd->execute([
+                    ':ord' => json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    ':t'   => $now,
+                    ':id'  => (int)$r['id'],
+                ]);
+            }
+            set_flash('success', 'อัปเดตหัวกระดาษ/คำชี้แจง/เวลาสอบของชุดข้อสอบเดิมเรียบร้อยแล้ว (ไม่ได้สุ่มข้อสอบใหม่)');
+        }
+    } elseif ($action === 'clear_all_sets') {
+        $pdo->prepare('DELETE FROM answer_keys WHERE portal_project_id = :pid AND subject_code = :sc AND class_level = :lvl')
+            ->execute([':pid' => $projectId, ':sc' => $subjectCode, ':lvl' => $classLevel]);
+        set_flash('success', 'ล้างชุดข้อสอบและเฉลยทั้งหมดของวิชานี้เรียบร้อยแล้ว');
     } elseif ($action === 'save_manual_key') {
         $testSet = max(1, min(6, (int)($_POST['manual_test_set'] ?? 1)));
         $rawText = trim((string)($_POST['manual_answers'] ?? ''));
 
-        // แปลงข้อความที่พิมพ์/วาง เช่น "1,2,3,4" หรือ "ก ข ค ง" หรือ "1234..."
         $tokens = preg_split('/[\s,;|]+/u', $rawText, -1, PREG_SPLIT_NO_EMPTY);
         $parsed = [];
         if (count($tokens) === 1 && strlen($tokens[0]) > 1 && preg_match('/^[1-4กขคงa-dA-D]+$/u', $tokens[0])) {
@@ -193,9 +232,22 @@ $keyStmt = $pdo->prepare('
 $keyStmt->execute([':pid' => $projectId, ':sc' => $subjectCode, ':lvl' => $classLevel]);
 $savedSets = $keyStmt->fetchAll();
 
+// ค่าตั้งต้นจากชุดแรกที่บันทึกไว้ (ถ้ามี)
+$savedMeta = [];
+if (!empty($savedSets)) {
+    $dec = json_decode((string)$savedSets[0]['question_order_json'], true);
+    if (is_array($dec)) {
+        $savedMeta = $dec;
+    }
+}
+$curExamType    = (string)($savedMeta['exam_type'] ?? 'กลางภาค');
+$curExamMinutes = (int)($savedMeta['minutes'] ?? 60);
+$curInstr       = (string)($savedMeta['instructions'] ?? 'ให้นักเรียนเลือกคำตอบที่ถูกต้องที่สุดเพียงข้อเดียว แล้วระบายลงในกระดาษคำตอบ');
+$curNumSets     = !empty($savedSets) ? min(6, max(1, count($savedSets))) : 2;
+
 $choiceThai = [1 => 'ก', 2 => 'ข', 3 => 'ค', 4 => 'ง'];
 
-render_teacher_layout_start('สร้างชุดข้อสอบสุ่ม & จัดการเฉลย', 'exam_paper', $activeSubject);
+render_teacher_layout_start('สร้างกระดาษคำถาม & สุ่มชุดข้อสอบ (มาตรฐาน Desktop)', 'exam_paper', $activeSubject);
 ?>
 
 <!-- แถบเลือกรายวิชา -->
@@ -220,10 +272,10 @@ render_teacher_layout_start('สร้างชุดข้อสอบสุ่
 </div>
 
 <div class="form-grid-2" style="margin-bottom:22px; align-items:start;">
-    <!-- 1. สุ่มสร้างชุดข้อสอบจากคลังข้อสอบ -->
+    <!-- 1. ตั้งค่ากระดาษคำถามและสุ่มสร้างชุดข้อสอบ (ตรงมาตรฐาน Desktop QuestionPaperGeneratorWindow) -->
     <div class="card">
         <div class="card-header">
-            <h2><?= svg_icon('shuffle', 18) ?> สุ่มสร้างชุดข้อสอบ 1–6 ชุด (จากคลัง <?= $bankCount ?> ข้อ)</h2>
+            <h2><?= svg_icon('shuffle', 18) ?> ตั้งค่ากระดาษคำถาม &amp; สุ่มชุด 1–6 ชุด (คลัง <?= $bankCount ?> ข้อ)</h2>
         </div>
         <div class="card-body">
             <?php if ($bankCount === 0): ?>
@@ -233,54 +285,81 @@ render_teacher_layout_start('สร้างชุดข้อสอบสุ่
                 </div>
             <?php endif; ?>
 
-            <form method="post" action="exam_paper.php?es_id=<?= $esId ?>">
+            <form method="post" action="exam_paper.php?es_id=<?= $esId ?>" id="paperGenForm">
                 <?= csrf_field() ?>
-                <input type="hidden" name="action" value="generate_sets">
+                <input type="hidden" name="action" id="paperActionInput" value="generate_sets">
+
+                <div class="form-group">
+                    <label class="form-label">คำชี้แจงหัวกระดาษ (แสดงใต้หัวข้อสอบหน้า 1)</label>
+                    <textarea name="instructions" class="form-control" rows="2"><?= e($curInstr) ?></textarea>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">ประเภทการสอบ (แสดงบนหัวข้อสอบทุกหน้า)</label>
+                    <div style="display:flex; gap:18px; padding:4px 0;">
+                        <?php foreach (['ท้ายหน่วย', 'กลางภาค', 'ปลายภาค'] as $et): ?>
+                            <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:14px;">
+                                <input type="radio" name="exam_type" value="<?= e($et) ?>" <?= $curExamType === $et ? 'checked' : '' ?>>
+                                <span><?= e($et) ?></span>
+                            </label>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
 
                 <div class="form-grid-2">
                     <div class="form-group">
-                        <label class="form-label">จำนวนชุดข้อสอบสุ่ม (1–6 ชุด)</label>
+                        <label class="form-label">เวลาสอบ (นาที)</label>
+                        <input type="number" name="exam_minutes" class="form-control" value="<?= $curExamMinutes ?>" min="10" max="300">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">จำนวนชุดข้อสอบ (1–6 ชุด)</label>
                         <select name="num_sets" class="form-control">
                             <?php for ($i = 1; $i <= 6; $i++): ?>
-                                <option value="<?= $i ?>" <?= $i === 2 ? 'selected' : '' ?>><?= $i ?> ชุด (ชุดที่ 1<?= $i > 1 ? '–' . $i : '' ?>)</option>
+                                <option value="<?= $i ?>" <?= $i === $curNumSets ? 'selected' : '' ?>><?= $i ?> ชุด (ชุดที่ 1<?= $i > 1 ? '–' . $i : '' ?>)</option>
                             <?php endfor; ?>
                         </select>
                     </div>
-                    <div class="form-group">
-                        <label class="form-label">จำนวนข้อที่จะออกสอบ</label>
-                        <input type="number" name="question_count" class="form-control" min="1" max="<?= max(1, $bankCount) ?>"
-                               value="<?= $bankCount > 0 ? min($bankCount, max(1, (int)$activeSubject['total_questions'])) : (int)$activeSubject['total_questions'] ?>">
-                    </div>
                 </div>
 
                 <div class="form-group">
-                    <label class="form-label">เวลาสอบ (นาที)</label>
-                    <input type="number" name="exam_minutes" class="form-control" value="60" min="10" max="300">
+                    <label class="form-label">จำนวนข้อที่จะออกสอบ (สูงสุด 100 ข้อตามกระดาษ OMR)</label>
+                    <input type="number" name="question_count" class="form-control" min="1" max="<?= min(100, max(1, $bankCount)) ?>"
+                           value="<?= $bankCount > 0 ? min(100, min($bankCount, max(1, (int)$activeSubject['total_questions']))) : min(100, max(1, (int)$activeSubject['total_questions'])) ?>">
                 </div>
 
-                <div class="form-group">
-                    <label class="form-label">คำชี้แจงบนหน้าปกข้อสอบ</label>
-                    <textarea name="instructions" class="form-control" rows="2">ให้นักเรียนฝนรหัสประจำตัวนักเรียน เลขชุดข้อสอบ และคำตอบที่ถูกต้องที่สุดเพียงข้อเดียวลงในกระดาษคำตอบ OMR ด้วยดินสอ 2B ให้เข้มเต็มวง</textarea>
-                </div>
-
-                <div style="padding:12px 14px; background:var(--surface-soft); border:1px solid var(--border); border-radius:var(--radius-sm); margin-bottom:14px;">
+                <div style="padding:10px 14px; background:var(--surface-soft); border:1px solid var(--border); border-radius:var(--radius-sm); margin-bottom:14px;">
                     <label class="checkbox-row">
                         <input type="checkbox" name="shuffle_questions" value="1" checked>
-                        <span>สุ่มสลับลำดับข้อสอบในแต่ละชุด</span>
+                        <span>สุ่มสลับลำดับข้อสอบในชุดที่ 2 เป็นต้นไป (มาตรฐาน Desktop: ชุดที่ 1 เรียงตามคลัง)</span>
                     </label>
                     <label class="checkbox-row">
-                        <input type="checkbox" name="shuffle_choices" value="1" checked>
-                        <span>สุ่มสลับตัวเลือก ก–ง และคำนวณเฉลยใหม่อัตโนมัติ</span>
+                        <input type="checkbox" name="shuffle_choices" value="1">
+                        <span>สุ่มสลับตัวเลือก ก–ง และคำนวณเฉลยใหม่อัตโนมัติ (ตัวเลือกเสริม)</span>
                     </label>
                     <label class="checkbox-row" style="margin-bottom:0;">
                         <input type="checkbox" name="shuffle_set1" value="1">
-                        <span>สุ่มชุดที่ 1 ด้วย (หากไม่ติ๊ก ชุดที่ 1 จะเรียงตามเลขข้อในคลัง)</span>
+                        <span>สุ่มชุดที่ 1 ด้วย</span>
                     </label>
                 </div>
 
-                <button type="submit" class="btn btn-success btn-block" <?= $bankCount === 0 ? 'disabled' : '' ?>>
-                    <?= svg_icon('shuffle', 16) ?> สร้างชุดข้อสอบสุ่มและบันทึกเฉลยลงระบบ
-                </button>
+                <div style="display:flex; flex-direction:column; gap:8px;">
+                    <button type="submit" class="btn btn-success btn-block" <?= $bankCount === 0 ? 'disabled' : '' ?>
+                            onclick="document.getElementById('paperActionInput').value='generate_sets';">
+                        <?= svg_icon('shuffle', 16) ?> สุ่มชุดข้อสอบ &amp; บันทึกเฉลย
+                    </button>
+                    <?php if (!empty($savedSets)): ?>
+                        <div style="display:flex; gap:8px;">
+                            <button type="submit" class="btn btn-primary" style="flex:1;"
+                                    onclick="document.getElementById('paperActionInput').value='update_paper_meta';">
+                                <?= svg_icon('save', 15) ?> อัปเดตหัวกระดาษ (ไม่สุ่มใหม่)
+                            </button>
+                            <button type="submit" class="btn btn-danger"
+                                    onclick="if(!confirm('ยืนยันล้างชุดข้อสอบและเฉลยทั้งหมดของวิชานี้?')) return false; document.getElementById('paperActionInput').value='clear_all_sets';">
+                                <?= svg_icon('trash', 15) ?> ล้างชุดข้อสอบ
+                            </button>
+                        </div>
+                    <?php endif; ?>
+                </div>
             </form>
         </div>
     </div>
@@ -292,7 +371,7 @@ render_teacher_layout_start('สร้างชุดข้อสอบสุ่
         </div>
         <div class="card-body">
             <p style="margin:0 0 12px; font-size:13.5px; color:var(--text-muted);">
-                กรณีครูจัดพิมพ์ข้อสอบด้วย Microsoft Word เอง สามารถกรอกหรือวางเฉลยสำหรับแต่ละชุดได้ที่นี่เพื่อใช้ตรวจกระดาษคำตอบ OMR ได้ทันที (รองรับทั้ง <code>1,2,3,4</code> / <code>ก ข ค ง</code> / <code>A B C D</code> หรือพิมพ์ติดกัน เช่น <code>กขคงกข...</code>)
+                กรณีครูจัดพิมพ์ข้อสอบด้วย Microsoft Word เอง สามารถกรอกหรือวางเฉลยสำหรับแต่ละชุดได้ที่นี่เพื่อใช้ตรวจกระดาษคำตอบ OMR ได้ทันที (รองรับทั้ง <code>1,2,3,4</code> / <code>ก ข ค ง</code> / <code>A B C D</code> หรือพิมพ์ติดกัน เช่น <code>123412...</code>)
             </p>
             <form method="post" action="exam_paper.php?es_id=<?= $esId ?>">
                 <?= csrf_field() ?>
@@ -309,7 +388,7 @@ render_teacher_layout_start('สร้างชุดข้อสอบสุ่
 
                 <div class="form-group">
                     <label class="form-label">ชุดเฉลยเรียงตั้งแต่ข้อที่ 1 เป็นต้นไป *</label>
-                    <textarea name="manual_answers" class="form-control" rows="5" required placeholder="ตัวอย่าง:&#10;1, 3, 2, 4, 1, 2, 3, 4&#10;หรือ ก ข ค ง ก ข ค ง"></textarea>
+                    <textarea name="manual_answers" class="form-control" rows="6" required placeholder="ตัวอย่าง:&#10;1, 3, 2, 4, 1, 2, 3, 4&#10;หรือ ก ข ค ง ก ข ค ง"></textarea>
                 </div>
 
                 <button type="submit" class="btn btn-primary btn-block">
@@ -329,8 +408,8 @@ render_teacher_layout_start('สร้างชุดข้อสอบสุ่
                 <a href="exam_paper_print.php?es_id=<?= $esId ?>&set=all&mode=key" target="_blank" class="btn btn-secondary btn-sm">
                     <?= svg_icon('print', 14) ?> พิมพ์ใบเฉลยรวมทุกชุด
                 </a>
-                <a href="exam_paper_print.php?es_id=<?= $esId ?>&set=all&cover=1" target="_blank" class="btn btn-primary btn-sm">
-                    <?= svg_icon('print', 14) ?> พิมพ์ข้อสอบ A4 ทุกชุด
+                <a href="exam_paper_print.php?es_id=<?= $esId ?>&set=all&cover=1" target="_blank" class="btn btn-success btn-sm">
+                    <?= svg_icon('print', 14) ?> พิมพ์กระดาษคำถามทุกชุด (มาตรฐาน Desktop)
                 </a>
             </div>
         <?php endif; ?>
@@ -355,7 +434,7 @@ render_teacher_layout_start('สร้างชุดข้อสอบสุ่
                         $ansArr = array_filter(explode(',', (string)$ks['answers_csv']), 'strlen');
                         $preview = [];
                         foreach (array_slice($ansArr, 0, 20) as $i => $aVal) {
-                            $preview[] = ($i + 1) . '.' . ($choiceThai[(int)$aVal] ?? $aVal);
+                            $preview[] = ($i + 1) . '.' . ($choiceThai[(int)$aVal] ?? $aVal) . '(' . (int)$aVal . ')';
                         }
                         $meta = json_decode((string)$ks['question_order_json'], true);
                         $hasPaperItems = is_array($meta) && !empty($meta['items']);
@@ -396,4 +475,3 @@ render_teacher_layout_start('สร้างชุดข้อสอบสุ่
 </div>
 
 <?php render_teacher_layout_end(); ?>
-

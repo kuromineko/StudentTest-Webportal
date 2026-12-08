@@ -1,0 +1,12 @@
+User-agent: *
+Disallow: /admin/
+Disallow: /admin_login
+Disallow: /teacher/
+Disallow: /teacher_login
+Disallow: /student_dashboard
+Disallow: /student_login
+Disallow: /setup
+Disallow: /data/
+Disallow: /includes/
+Disallow: /uploads/
+

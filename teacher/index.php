@@ -2,7 +2,31 @@
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 
 $teacher  = require_teacher('../');
+$pdo      = db();
 $assigned = get_teacher_assigned_subjects((string)$teacher['teacher_code']);
+
+// โหลดตารางสอบที่เกี่ยวข้องกับรายวิชาที่สอนหรือที่ได้รับมอบหมายให้คุมสอบ
+$teacherSchedules = [];
+$tCodes = [];
+foreach ($assigned as $a) {
+    $tCodes[(string)$a['subject_code']] = true;
+}
+$scAllStmt = $pdo->query('
+    SELECT sc.*, ep.project_name, ep.semester, ep.academic_year
+    FROM exam_schedules sc
+    INNER JOIN exam_projects ep ON ep.id = sc.portal_project_id
+    ORDER BY sc.exam_date ASC, sc.start_time ASC
+');
+$tFullLower = function_exists('mb_strtolower') ? mb_strtolower((string)$teacher['full_name'], 'UTF-8') : strtolower((string)$teacher['full_name']);
+foreach ($scAllStmt->fetchAll() as $scRow) {
+    $pNameLower = function_exists('mb_strtolower') ? mb_strtolower((string)$scRow['proctor_name'], 'UTF-8') : strtolower((string)$scRow['proctor_name']);
+    $isMySubj   = isset($tCodes[(string)$scRow['subject_code']]);
+    $isProctor  = ($tFullLower !== '' && $pNameLower !== '' && strpos($pNameLower, $tFullLower) !== false);
+    if ($isMySubj || $isProctor) {
+        $scRow['_role_tag'] = ($isMySubj && $isProctor) ? 'วิชาที่สอน · คุมสอบ' : ($isMySubj ? 'วิชาที่สอน' : 'กรรมการคุมสอบ');
+        $teacherSchedules[] = $scRow;
+    }
+}
 
 $totalSubj   = count($assigned);
 $totalQ      = 0;
@@ -16,7 +40,21 @@ foreach ($assigned as $a) {
     $totalGraded += (int)$a['graded_count'];
 }
 
-render_teacher_layout_start('รายวิชาที่รับผิดชอบ (หน้าหลักครูผู้สอน)', 'dashboard');
+// ประกาศจากฝ่ายวิชาการถึงครูผู้สอน
+$adminNotices = $pdo->query("
+    SELECT * FROM announcements
+    WHERE is_active = 1 AND target_audience IN ('all', 'teachers')
+    ORDER BY is_pinned DESC, id DESC
+    LIMIT 3
+")->fetchAll();
+
+// นับคาบสอนของครูในภาคเรียนปัจจุบัน
+$curTerm = current_academic_term();
+$ttCntStmt = $pdo->prepare('SELECT COUNT(*) FROM class_timetables WHERE semester = :s AND academic_year = :y AND teacher_code = :tc');
+$ttCntStmt->execute([':s' => $curTerm['semester'], ':y' => $curTerm['academic_year'], ':tc' => (string)$teacher['teacher_code']]);
+$myWeeklyPeriods = (int)$ttCntStmt->fetchColumn();
+
+render_teacher_layout_start('ภาพรวมงานสอนและรายวิชาที่รับผิดชอบ', 'dashboard');
 ?>
 
 <div class="stats-grid" style="margin-bottom:22px;">
@@ -50,6 +88,34 @@ render_teacher_layout_start('รายวิชาที่รับผิดช
     </div>
 </div>
 
+<?php if (!empty($adminNotices)): ?>
+<div class="card" style="margin-bottom:20px; border-left:4px solid var(--accent);">
+    <div class="card-header">
+        <h2><?= svg_icon('megaphone', 18) ?> ประกาศจากฝ่ายวิชาการถึงครูผู้สอน</h2>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <?php if ($myWeeklyPeriods > 0): ?>
+                <a href="timetable.php" class="btn btn-secondary btn-sm"><?= svg_icon('timetable', 14) ?> ตารางสอนฉัน (<?= $myWeeklyPeriods ?> คาบ)</a>
+            <?php endif; ?>
+            <a href="announcements.php" class="btn btn-primary btn-sm"><?= svg_icon('megaphone', 14) ?> ดูทั้งหมด / โพสต์ถึงนักเรียน</a>
+        </div>
+    </div>
+    <div class="card-body" style="padding:12px 18px;">
+        <?php foreach ($adminNotices as $nt): ?>
+            <div style="padding:8px 0; border-bottom:1px dashed var(--border);">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <div>
+                        <?php if ((int)$nt['is_pinned'] === 1): ?><span class="badge badge-pass" style="margin-right:5px;">ปักหมุด</span><?php endif; ?>
+                        <strong style="color:var(--primary);"><?= e($nt['title']) ?></strong>
+                    </div>
+                    <span style="font-size:12px; color:var(--text-muted);"><?= e(format_thai_datetime($nt['created_at'])) ?></span>
+                </div>
+                <div style="font-size:13.5px; color:var(--text-muted); margin-top:3px;"><?= e(truncate_text((string)$nt['content'], 160, '...')) ?></div>
+            </div>
+        <?php endforeach; ?>
+    </div>
+</div>
+<?php endif; ?>
+
 <div class="card">
     <div class="card-header">
         <h2><?= svg_icon('clipboard', 19) ?> รายวิชาสอบทั้งหมดของ <?= e($teacher['full_name']) ?> (<?= e($teacher['teacher_code']) ?>)</h2>
@@ -71,7 +137,7 @@ render_teacher_layout_start('รายวิชาที่รับผิดช
                     <tr>
                         <td colspan="6" class="text-center" style="padding:40px 20px; color:var(--text-muted);">
                             ยังไม่มีรายวิชาที่ได้รับมอบหมายสำหรับรหัสครู <strong><?= e($teacher['teacher_code']) ?></strong><br>
-                            กรุณาแจ้งฝ่ายวิชาการมอบหมายรายวิชาให้คุณที่เมนู <strong>3. โครงการสอบ &amp; มอบหมายวิชา</strong>
+                            กรุณาแจ้งฝ่ายวิชาการมอบหมายรายวิชาให้คุณที่เมนู <strong>หมวดงานจัดสอบ &amp; OMR &rarr; โครงการสอบ &amp; มอบหมายวิชา</strong>
                         </td>
                     </tr>
                 <?php else: ?>
@@ -105,11 +171,17 @@ render_teacher_layout_start('รายวิชาที่รับผิดช
                             </td>
                             <td class="text-center">
                                 <div style="display:inline-flex; gap:5px; flex-wrap:wrap; justify-content:center;">
+                                    <a href="attendance.php?es_id=<?= $esId ?>" class="btn btn-secondary btn-sm" title="เช็คชื่อและบันทึกเวลาเรียน">
+                                        <?= svg_icon('check_circle', 13) ?> เช็คชื่อ
+                                    </a>
+                                    <a href="gradebook.php?es_id=<?= $esId ?>" class="btn btn-primary btn-sm" title="เก็บคะแนนและตัดเกรดอัตโนมัติ ปพ.5">
+                                        <?= svg_icon('grade', 13) ?> เก็บคะแนน/เกรด
+                                    </a>
                                     <a href="questions.php?es_id=<?= $esId ?>" class="btn btn-secondary btn-sm" title="จัดการคลังข้อสอบ">
                                         <?= svg_icon('book', 13) ?> คลังข้อสอบ
                                     </a>
                                     <a href="exam_paper.php?es_id=<?= $esId ?>" class="btn btn-secondary btn-sm" title="สร้างชุดข้อสอบและเฉลย">
-                                        <?= svg_icon('shuffle', 13) ?> ชุดข้อสอบ/เฉลย
+                                        <?= svg_icon('shuffle', 13) ?> ชุดข้อสอบ
                                     </a>
                                     <a href="answer_sheet.php?es_id=<?= $esId ?>" class="btn btn-secondary btn-sm" title="พิมพ์กระดาษคำตอบ OMR">
                                         <?= svg_icon('omr', 13) ?> กระดาษ OMR
@@ -117,8 +189,11 @@ render_teacher_layout_start('รายวิชาที่รับผิดช
                                     <a href="omr_grader.php?es_id=<?= $esId ?>" class="btn btn-success btn-sm" title="ตรวจข้อสอบ OMR อัตโนมัติ">
                                         <?= svg_icon('camera', 13) ?> ตรวจ OMR
                                     </a>
-                                    <a href="score_report.php?es_id=<?= $esId ?>" class="btn btn-primary btn-sm" title="รายงานผลคะแนนรายวิชา">
-                                        <?= svg_icon('chart', 13) ?> รายงาน
+                                    <a href="roster_print.php?es_id=<?= $esId ?>" target="_blank" class="btn btn-secondary btn-sm" title="พิมพ์รายชื่อนักเรียน / ใบเช็คชื่อ / ใบกรอกคะแนน">
+                                        <?= svg_icon('list', 13) ?> พิมพ์รายชื่อ
+                                    </a>
+                                    <a href="score_report.php?es_id=<?= $esId ?>" class="btn btn-secondary btn-sm" title="รายงานผลคะแนนรายวิชา">
+                                        <?= svg_icon('chart', 13) ?> รายงานสอบ
                                     </a>
                                 </div>
                             </td>
@@ -129,6 +204,43 @@ render_teacher_layout_start('รายวิชาที่รับผิดช
         </table>
     </div>
 </div>
+
+<?php if (!empty($teacherSchedules)): ?>
+<div class="card" style="margin-top:20px;">
+    <div class="card-header">
+        <h2><?= svg_icon('calendar', 18) ?> ตารางสอบและการคุมสอบของคุณ (<?= count($teacherSchedules) ?> รายการ)</h2>
+    </div>
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th style="width:210px;">วัน / เดือน / ปี</th>
+                    <th style="width:120px;">เวลา</th>
+                    <th>รายวิชา / โครงการ</th>
+                    <th class="text-center" style="width:85px;">ระดับชั้น</th>
+                    <th style="width:140px;">ห้องสอบ</th>
+                    <th class="text-center" style="width:140px;">บทบาท</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php foreach ($teacherSchedules as $ts): ?>
+                    <tr>
+                        <td><strong><?= e(format_thai_date_weekday($ts['exam_date'])) ?></strong></td>
+                        <td><strong><?= e($ts['start_time']) ?> – <?= e($ts['end_time']) ?> น.</strong></td>
+                        <td>
+                            <strong><?= e($ts['subject_code'] !== '' ? ($ts['subject_code'] . ' ') : '') ?><?= e($ts['subject_name']) ?></strong>
+                            <div style="font-size:12px; color:var(--text-muted);"><?= e($ts['project_name']) ?> (<?= e($ts['semester']) ?>/<?= e($ts['academic_year']) ?>)</div>
+                        </td>
+                        <td class="text-center"><span class="badge badge-fair"><?= $ts['class_level'] !== '' ? e($ts['class_level']) : 'ทุกชั้น' ?></span></td>
+                        <td><?= e($ts['exam_room'] ?: '-') ?></td>
+                        <td class="text-center"><span class="badge badge-published"><?= e($ts['_role_tag']) ?></span></td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+<?php endif; ?>
 
 <?php render_teacher_layout_end(); ?>
 

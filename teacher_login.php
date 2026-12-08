@@ -10,8 +10,7 @@ $s = get_settings();
 $error = '';
 $selectedCode = '';
 
-// โหลดรายชื่อครูที่เปิดใช้งานเพื่อเลือกได้สะดวก (เหมือนหน้า Login โปรแกรม Desktop)
-$activeTeachers = db()->query('SELECT teacher_code, first_name, last_name FROM teachers WHERE is_active = 1 ORDER BY teacher_code ASC')->fetchAll();
+$hasTeachers = ((int)db()->query('SELECT COUNT(*) FROM teachers WHERE is_active = 1')->fetchColumn()) > 0;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verify_csrf()) {
@@ -55,41 +54,26 @@ render_head('เข้าสู่ระบบครูผู้สอน', '');
 
         <div class="auth-form-pane">
             <h1>เข้าสู่ระบบครูผู้สอน</h1>
-            <p class="auth-form-sub">เลือกรายชื่อหรือกรอกรหัสประจำตัวครู แล้วกรอกรหัสผ่านที่ได้รับจากฝ่ายวิชาการ</p>
+            <p class="auth-form-sub">กรอกรหัสประจำตัวครูและรหัสผ่านที่ได้รับจากฝ่ายวิชาการเพื่อเข้าใช้งาน</p>
 
             <?php render_flash(); ?>
             <?php if ($error !== ''): ?>
                 <div class="alert alert-error"><?= svg_icon('alert', 18) ?><div><?= e($error) ?></div></div>
             <?php endif; ?>
 
-            <?php if (empty($activeTeachers)): ?>
+            <?php if (!$hasTeachers): ?>
                 <div class="alert alert-warning">
                     <?= svg_icon('info', 18) ?>
-                    <div>ยังไม่มีบัญชีครูผู้สอนในระบบ กรุณาแจ้งฝ่ายวิชาการเพิ่มรายชื่อครูที่เมนู <strong>2. ข้อมูลพื้นฐาน (วิชา/ครู/นร.)</strong></div>
+                    <div>ยังไม่มีบัญชีครูผู้สอนในระบบ กรุณาแจ้งฝ่ายวิชาการเพิ่มรายชื่อครูที่เมนู <strong>ข้อมูลพื้นฐาน (วิชา/ครู/นร.)</strong></div>
                 </div>
             <?php endif; ?>
 
             <form method="post" action="teacher_login.php">
                 <?= csrf_field() ?>
 
-                <?php if (!empty($activeTeachers)): ?>
-                    <div class="form-group">
-                        <label class="form-label" for="teacherSelect">เลือกชื่อครูผู้สอน (ช่วยกรอกรหัสอัตโนมัติ)</label>
-                        <select id="teacherSelect" class="form-control">
-                            <option value="">-- เลือกรายชื่อครู หรือพิมพ์รหัสครูด้านล่าง --</option>
-                            <?php foreach ($activeTeachers as $t): ?>
-                                <?php $full = trim($t['first_name'] . ' ' . $t['last_name']); ?>
-                                <option value="<?= e($t['teacher_code']) ?>" <?= strcasecmp($selectedCode, (string)$t['teacher_code']) === 0 ? 'selected' : '' ?>>
-                                    [<?= e($t['teacher_code']) ?>] <?= e($full) ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                <?php endif; ?>
-
                 <div class="form-group">
                     <label class="form-label" for="teacher_code">รหัสประจำตัวครู (Teacher Code) *</label>
-                    <input type="text" id="teacher_code" name="teacher_code" class="form-control" value="<?= e($selectedCode) ?>" placeholder="เช่น T001" required autocomplete="username">
+                    <input type="text" id="teacher_code" name="teacher_code" class="form-control" value="<?= e($selectedCode) ?>" placeholder="เช่น T001" required autofocus autocomplete="username">
                 </div>
 
                 <div class="form-group">
@@ -114,13 +98,5 @@ render_head('เข้าสู่ระบบครูผู้สอน', '');
     </div>
 </main>
 
-<script>
-document.getElementById('teacherSelect')?.addEventListener('change', function () {
-    if (this.value) {
-        document.getElementById('teacher_code').value = this.value;
-        document.getElementById('teacher_pass')?.focus();
-    }
-});
-</script>
 <?php render_public_footer(); ?>
 

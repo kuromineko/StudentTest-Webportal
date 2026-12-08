@@ -12,6 +12,15 @@ if (!defined('ST_ROOT')) {
 
 date_default_timezone_set('Asia/Bangkok');
 
+// Send baseline HTTP security headers (defense-in-depth for Apache, Nginx, IIS & PHP-FPM)
+if (!headers_sent()) {
+    @header_remove('X-Powered-By');
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: SAMEORIGIN');
+    header('Referrer-Policy: same-origin');
+    header('Permissions-Policy: geolocation=(), microphone=(), payment=(), camera=(self)');
+}
+
 // Harden session cookies before starting session
 if (session_status() === PHP_SESSION_NONE) {
     $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
@@ -33,6 +42,145 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/icons.php';
 require_once __DIR__ . '/layout.php';
+
+/**
+ * Check if server rewrite engine enabled extensionless Clean URLs (no .php in browser URL)
+ */
+function clean_urls_enabled(): bool
+{
+    $flag = $_SERVER['ST_CLEAN_URLS']
+        ?? $_SERVER['REDIRECT_ST_CLEAN_URLS']
+        ?? getenv('ST_CLEAN_URLS')
+        ?: '';
+    return ((string)$flag === '1');
+}
+
+/**
+ * Convert an internal relative/local PHP URL to an extensionless Clean URL when enabled
+ */
+function portal_url(string $url): string
+{
+    if (!clean_urls_enabled() || $url === '') {
+        return $url;
+    }
+    // Leave external URLs (different host), mailto, tel, javascript, data, and hash-only anchors untouched
+    if (preg_match('/^(?:mailto:|tel:|javascript:|data:|#)/i', $url)) {
+        return $url;
+    }
+    if (preg_match('/^https?:\/\//i', $url)) {
+        $reqHost = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+        $urlHost = strtolower((string)(parse_url($url, PHP_URL_HOST) ?: ''));
+        if ($reqHost === '' || $urlHost !== $reqHost) {
+            return $url;
+        }
+    }
+
+    $hashPos = strpos($url, '#');
+    $frag    = '';
+    if ($hashPos !== false) {
+        $frag = substr($url, $hashPos);
+        $url  = substr($url, 0, $hashPos);
+    }
+
+    $qPos  = strpos($url, '?');
+    $query = '';
+    if ($qPos !== false) {
+        $query = substr($url, $qPos);
+        $url   = substr($url, 0, $qPos);
+    }
+
+    if (preg_match('/(^|\/)index\.php$/i', $url)) {
+        $url = (string)preg_replace('/(^|\/)index\.php$/i', '$1', $url);
+        if ($url === '') {
+            $url = './';
+        }
+    } elseif (preg_match('/\.php$/i', $url)) {
+        $url = (string)preg_replace('/\.php$/i', '', $url);
+    }
+
+    return $url . $query . $frag;
+}
+
+/**
+ * Output-buffer filter: strips .php from HTML href/action/src local links automatically when Clean URLs are active
+ */
+function st_clean_urls_output_buffer(string $buffer): string
+{
+    // Never touch non-HTML responses (JSON, images, CSV, XLSX binary downloads)
+    foreach (headers_list() as $h) {
+        if (stripos($h, 'Content-Type:') === 0 && stripos($h, 'text/html') === false) {
+            return $buffer;
+        }
+    }
+
+    return (string)preg_replace_callback(
+        '/\b(href|action|src)=("|\')([^"\']*?\.php(?:[?#][^"\']*)?)\2/i',
+        function (array $m): string {
+            return $m[1] . '=' . $m[2] . portal_url($m[3]) . $m[2];
+        },
+        $buffer
+    );
+}
+
+if (clean_urls_enabled() && PHP_SAPI !== 'cli') {
+    ob_start('st_clean_urls_output_buffer');
+}
+
+/**
+ * Prevent browser/proxy caching on authenticated pages (protects shared school lab computers)
+ */
+function send_no_cache_headers(): void
+{
+    if (!headers_sent()) {
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0, private');
+        header('Pragma: no-cache');
+        header('Expires: 0');
+    }
+}
+
+/**
+ * Render clean stealth 404 Not Found page (does not leak whether a protected path exists)
+ */
+function render_stealth_404(): void
+{
+    http_response_code(404);
+    if (!headers_sent()) {
+        header('Content-Type: text/html; charset=utf-8');
+    }
+    $homeHref = './';
+    $script = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? ''));
+    if (preg_match('#/(admin|teacher)/[^/]+$#', $script)) {
+        $homeHref = '../';
+    }
+    ?>
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>404 - ไม่พบหน้าที่ต้องการ</title>
+    <style>
+        body { margin:0; font-family:'Sarabun', Tahoma, sans-serif; background:#F1F5F9; color:#1E293B; display:flex; align-items:center; justify-content:center; min-height:100vh; padding:20px; }
+        .err-card { max-width:440px; width:100%; background:#FFFFFF; border:1px solid #CBD5E1; border-radius:12px; padding:34px 28px; text-align:center; box-shadow:0 10px 28px rgba(15,23,42,0.08); }
+        .err-code { font-size:52px; font-weight:700; color:#1B3B6F; line-height:1; margin-bottom:10px; }
+        .err-title { font-size:19px; font-weight:700; margin:0 0 8px; color:#0F172A; }
+        .err-desc { font-size:14px; color:#64748B; margin:0 0 22px; line-height:1.65; }
+        .err-btn { display:inline-block; padding:10px 22px; border-radius:8px; background:#1B3B6F; color:#FFFFFF; text-decoration:none; font-size:14px; font-weight:700; }
+        .err-btn:hover { background:#142C54; }
+    </style>
+</head>
+<body>
+    <div class="err-card">
+        <div class="err-code">404</div>
+        <h1 class="err-title">ไม่พบหน้าที่คุณต้องการ</h1>
+        <p class="err-desc">ลิงก์ที่ระบุอาจไม่ถูกต้อง เอกสารอาจถูกย้าย หรือคุณไม่มีสิทธิ์เข้าถึงหน้านี้</p>
+        <a href="<?= e($homeHref) ?>" class="err-btn">กลับสู่หน้าหลัก</a>
+    </div>
+</body>
+</html>
+    <?php
+    exit;
+}
 
 /**
  * HTML-escape helper (XSS protection)
@@ -135,7 +283,7 @@ function get_flash(): ?array
  */
 function redirect(string $path): void
 {
-    header('Location: ' . $path);
+    header('Location: ' . portal_url($path));
     exit;
 }
 
@@ -208,6 +356,163 @@ function format_thai_date_only(?string $dt): string
     $m = $monthsFull[(int)date('n', $ts)];
     $y = (int)date('Y', $ts) + 543;
     return "{$d} {$m} พ.ศ. {$y}";
+}
+
+/**
+ * Thai full month name (1..12)
+ */
+function thai_month_name(int $month): string
+{
+    static $monthsFull = [
+        1 => 'มกราคม', 2 => 'กุมภาพันธ์', 3 => 'มีนาคม', 4 => 'เมษายน',
+        5 => 'พฤษภาคม', 6 => 'มิถุนายน', 7 => 'กรกฎาคม', 8 => 'สิงหาคม',
+        9 => 'กันยายน', 10 => 'ตุลาคม', 11 => 'พฤศจิกายน', 12 => 'ธันวาคม',
+    ];
+    return $monthsFull[$month] ?? '';
+}
+
+/**
+ * Format YYYY-MM-DD with Thai weekday (e.g. "วันจันทร์ที่ 15 ธันวาคม พ.ศ. 2569")
+ */
+function format_thai_date_weekday(?string $ymd): string
+{
+    if (empty($ymd)) {
+        return '-';
+    }
+    $ts = strtotime($ymd);
+    if ($ts === false) {
+        return $ymd;
+    }
+    static $days = [
+        0 => 'อาทิตย์', 1 => 'จันทร์', 2 => 'อังคาร', 3 => 'พุธ',
+        4 => 'พฤหัสบดี', 5 => 'ศุกร์', 6 => 'เสาร์',
+    ];
+    $w = $days[(int)date('w', $ts)] ?? '';
+    $d = (int)date('j', $ts);
+    $m = thai_month_name((int)date('n', $ts));
+    $y = (int)date('Y', $ts) + 543;
+    return "วัน{$w}ที่ {$d} {$m} พ.ศ. {$y}";
+}
+
+/**
+ * Thai OBEC 8-level grade calculation (4, 3.5, 3, 2.5, 2, 1.5, 1, 0, ร, มส.)
+ */
+function compute_thai_grade(float $totalScore, string $specialStatus = ''): string
+{
+    $sp = trim($specialStatus);
+    if ($sp === 'ร' || $sp === 'มส.' || $sp === 'มส') {
+        return ($sp === 'มส') ? 'มส.' : $sp;
+    }
+    $sc = round($totalScore, 2);
+    if ($sc >= 80.0) return '4';
+    if ($sc >= 75.0) return '3.5';
+    if ($sc >= 70.0) return '3';
+    if ($sc >= 65.0) return '2.5';
+    if ($sc >= 60.0) return '2';
+    if ($sc >= 55.0) return '1.5';
+    if ($sc >= 50.0) return '1';
+    return '0';
+}
+
+function thai_grade_badge_class(string $grade): string
+{
+    if ($grade === '4' || $grade === '3.5') return 'badge-excellent';
+    if ($grade === '3' || $grade === '2.5') return 'badge-good';
+    if ($grade === '2' || $grade === '1.5') return 'badge-fair';
+    if ($grade === '1') return 'badge-pass';
+    return 'badge-improve';
+}
+
+function default_timetable_config(): array
+{
+    return [
+        'periods' => [
+            1 => ['09:00', '09:50'],
+            2 => ['09:50', '10:40'],
+            3 => ['10:40', '11:30'],
+            4 => ['12:30', '13:20'],
+            5 => ['13:20', '14:10'],
+            6 => ['14:10', '15:00'],
+            7 => ['15:00', '15:50'],
+            8 => ['15:50', '16:40'],
+        ],
+        'lunch_after' => 3,
+        'lunch_start' => '11:30',
+        'lunch_end'   => '12:30',
+        'lunch_label' => 'พักกลางวัน',
+    ];
+}
+
+function school_timetable_config(): array
+{
+    $def = default_timetable_config();
+    $s   = get_settings();
+    $raw = trim((string)($s['timetable_config'] ?? ''));
+    if ($raw === '') {
+        return $def;
+    }
+    $decoded = json_decode($raw, true);
+    if (!is_array($decoded) || empty($decoded['periods']) || !is_array($decoded['periods'])) {
+        return $def;
+    }
+
+    $periods = [];
+    $idx = 1;
+    foreach ($decoded['periods'] as $pVal) {
+        if (!is_array($pVal) || count($pVal) < 2) {
+            continue;
+        }
+        $st = trim((string)$pVal[0]);
+        $et = trim((string)$pVal[1]);
+        if (!preg_match('/^\d{2}:\d{2}$/', $st)) $st = '09:00';
+        if (!preg_match('/^\d{2}:\d{2}$/', $et)) $et = '09:50';
+        $periods[$idx++] = [$st, $et];
+        if ($idx > 12) break;
+    }
+    if (empty($periods)) {
+        return $def;
+    }
+
+    $maxP       = count($periods);
+    $lunchAfter = isset($decoded['lunch_after']) ? (int)$decoded['lunch_after'] : $def['lunch_after'];
+    if ($lunchAfter < 0 || $lunchAfter >= $maxP) {
+        $lunchAfter = 0;
+    }
+    $lunchStart = trim((string)($decoded['lunch_start'] ?? $def['lunch_start']));
+    $lunchEnd   = trim((string)($decoded['lunch_end'] ?? $def['lunch_end']));
+    if (!preg_match('/^\d{2}:\d{2}$/', $lunchStart)) $lunchStart = $def['lunch_start'];
+    if (!preg_match('/^\d{2}:\d{2}$/', $lunchEnd)) $lunchEnd = $def['lunch_end'];
+    $lunchLabel = trim((string)($decoded['lunch_label'] ?? $def['lunch_label']));
+    if ($lunchLabel === '') $lunchLabel = 'พักกลางวัน';
+
+    return [
+        'periods'     => $periods,
+        'lunch_after' => $lunchAfter,
+        'lunch_start' => $lunchStart,
+        'lunch_end'   => $lunchEnd,
+        'lunch_label' => $lunchLabel,
+    ];
+}
+
+function standard_school_periods(): array
+{
+    return school_timetable_config()['periods'];
+}
+
+function thai_weekday_short(int $dow): string
+{
+    static $map = [1 => 'จันทร์', 2 => 'อังคาร', 3 => 'พุธ', 4 => 'พฤหัสบดี', 5 => 'ศุกร์', 6 => 'เสาร์', 7 => 'อาทิตย์'];
+    return $map[$dow] ?? '';
+}
+
+function current_academic_term(): array
+{
+    $pdo = db();
+    $row = $pdo->query('SELECT semester, academic_year FROM exam_projects ORDER BY academic_year DESC, semester DESC, id DESC LIMIT 1')->fetch();
+    if ($row && !empty($row['academic_year'])) {
+        return ['semester' => (string)$row['semester'], 'academic_year' => (string)$row['academic_year']];
+    }
+    return ['semester' => '1', 'academic_year' => (string)((int)date('Y') + 543)];
 }
 
 /**
@@ -349,9 +654,11 @@ function get_portal_base_url(array $settings): string
 
     $scriptName = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? ''));
     $dir = rtrim(dirname($scriptName), '/');
-    // If called inside /admin/, strip trailing /admin
+    // If called inside /admin/ or /teacher/, strip trailing subfolder
     if (substr($dir, -6) === '/admin') {
         $dir = substr($dir, 0, -6);
+    } elseif (substr($dir, -8) === '/teacher') {
+        $dir = substr($dir, 0, -8);
     }
     if ($dir === '.' || $dir === '\\') {
         $dir = '';

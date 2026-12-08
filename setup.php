@@ -2,9 +2,9 @@
 require_once __DIR__ . '/includes/bootstrap.php';
 require_once __DIR__ . '/includes/importer.php';
 
-// หากติดตั้งและมีบัญชีฝ่ายวิชาการแล้ว ไม่ให้เข้าหน้า setup ซ้ำ
+// หากติดตั้งและมีบัญชีฝ่ายวิชาการแล้ว ซ่อนหน้า setup เป็น 404 ทันที (ป้องกัน URL scanning)
 if (portal_has_admin()) {
-    redirect('admin_login.php');
+    render_stealth_404();
 }
 
 $checks = [

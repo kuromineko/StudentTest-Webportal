@@ -1,23 +1,41 @@
 /**
- * StudentTest Web Portal - Client-Side Pure-JS OMR Computer Vision Engine
+ * StudentTest Web Portal - Client-Side Pure-JS OMR Computer Vision Engine (v2.1 Desktop-Standard Parity)
  * Zero external libraries — runs entirely in the teacher's browser (PC, Mac, iPad, Android, iPhone)
- * Geometry contract matches includes/omr_sheet.php (1000 x 1400 fiducial-center space).
+ *
+ * 100% Cross-Compatible with StudentTest Desktop (AnswerSheetGeneratorWindow & TeacherGradingWindow):
+ * - Detects the 3 main bordered rectangular boxes (Header, Instruction/TestSet, Questions)
+ *   using color-aware minRGB adaptive edge masking + connected components + sub-pixel line-intersection quad fitting
+ * - Independently perspective-warps each box (8-DOF Homography + bilinear interpolation)
+ * - Reads:
+ *     1. Header Box (704x242): 5-digit Student ID + Proctor Absent (ข) & Cancel/Void (ย)
+ *     2. Instruction Box (704x142): Test Set 1..6
+ *     3. Question Box (704x524): 1..100 Questions (1..4 columns x 25 rows, choices 1-2-3-4)
+ * - Outputs combined VConcat inspection preview image identical in clarity to Desktop OMR review!
  */
 (function (global) {
     'use strict';
 
-    var RECT_W = 1000;
-    var RECT_H = 1400;
+    var BOX_W = 704;
+    var HEADER_H = 242;
+    var INSTR_H = 142;
+    var QUESTION_STD_H = 524;
 
-    function buildGrayscale(rgba, w, h) {
-        var gray = new Uint8Array(w * h);
-        for (var i = 0, p = 0; i < gray.length; i++, p += 4) {
-            gray[i] = (rgba[p] * 77 + rgba[p + 1] * 150 + rgba[p + 2] * 29) >> 8;
+    function buildChannels(rgba, w, h) {
+        var n = w * h;
+        var gray = new Uint8Array(n);
+        var minRgb = new Uint8Array(n);
+        for (var i = 0, p = 0; i < n; i++, p += 4) {
+            var r = rgba[p];
+            var g = rgba[p + 1];
+            var b = rgba[p + 2];
+            gray[i] = (r * 77 + g * 150 + b * 29) >> 8;
+            var m = r < g ? r : g;
+            minRgb[i] = m < b ? m : b;
         }
-        return gray;
+        return { gray: gray, minRgb: minRgb };
     }
 
-    function buildIntegral(gray, w, h) {
+    function buildIntegral(buf, w, h) {
         var stride = w + 1;
         var integ = new Float64Array(stride * (h + 1));
         for (var y = 0; y < h; y++) {
@@ -26,18 +44,16 @@
             var curOff = (y + 1) * stride;
             var prevOff = y * stride;
             for (var x = 0; x < w; x++) {
-                rowSum += gray[rowOff + x];
+                rowSum += buf[rowOff + x];
                 integ[curOff + x + 1] = integ[prevOff + x + 1] + rowSum;
             }
         }
         return integ;
     }
 
-    function adaptiveDarkMask(gray, integ, w, h) {
+    function adaptiveStrokeMask(buf, integ, w, h, diffThresh, maxVal, rad) {
         var stride = w + 1;
-        var rad = Math.max(12, Math.round(Math.min(w, h) * 0.032));
         var mask = new Uint8Array(w * h);
-
         for (var y = 0; y < h; y++) {
             var y0 = y - rad; if (y0 < 0) y0 = 0;
             var y1 = y + rad; if (y1 >= h) y1 = h - 1;
@@ -51,8 +67,8 @@
                 var area = (x1 - x0 + 1) * (y1 - y0 + 1);
                 var sum = integ[r1 + x1 + 1] - integ[r0 + x1 + 1] - integ[r1 + x0] + integ[r0 + x0];
                 var mean = sum / area;
-                var g = gray[yOff + x];
-                if (g < mean - 22 && g < 165) {
+                var v = buf[yOff + x];
+                if (v < mean - diffThresh && v < maxVal) {
                     mask[yOff + x] = 1;
                 }
             }
@@ -60,124 +76,463 @@
         return mask;
     }
 
+    function dilate3x3(src, w, h) {
+        var dst = new Uint8Array(w * h);
+        for (var y = 0; y < h; y++) {
+            var yOff = y * w;
+            var y0 = y > 0 ? y - 1 : 0;
+            var y1 = y < h - 1 ? y + 1 : h - 1;
+            for (var x = 0; x < w; x++) {
+                if (src[yOff + x] === 1) {
+                    dst[yOff + x] = 1;
+                    continue;
+                }
+                var x0 = x > 0 ? x - 1 : 0;
+                var x1 = x < w - 1 ? x + 1 : w - 1;
+                var hit = 0;
+                for (var ny = y0; ny <= y1 && !hit; ny++) {
+                    var nOff = ny * w;
+                    for (var nx = x0; nx <= x1; nx++) {
+                        if (src[nOff + nx] === 1) { hit = 1; break; }
+                    }
+                }
+                dst[yOff + x] = hit;
+            }
+        }
+        return dst;
+    }
+
     /**
-     * Find the 4 solid-black corner registration squares (TL, TR, BR, BL)
+     * Robust 2-iteration trimmed linear regression:
+     * If horizontal: fits y = a*x + b
+     * If vertical:   fits x = a*y + b
      */
-    function detectCorners(gray, w, h) {
-        var integ = buildIntegral(gray, w, h);
-        var mask = adaptiveDarkMask(gray, integ, w, h);
-        var visited = new Uint8Array(w * h);
-        var imgArea = w * h;
-        var minArea = Math.max(25, imgArea * 0.00014);
-        var maxArea = imgArea * 0.022;
+    function fitLineRobust(pts, horizontal) {
+        if (pts.length < 4) return null;
+        var cur = pts;
+        var a = 0, b = 0;
 
-        // Corner search zones (outer 38% x 38% of each corner)
-        var zones = [
-            { name: 'TL', x0: 0, x1: Math.floor(w * 0.38), y0: 0, y1: Math.floor(h * 0.38), tx: 0, ty: 0 },
-            { name: 'TR', x0: Math.floor(w * 0.62), x1: w - 1, y0: 0, y1: Math.floor(h * 0.38), tx: w - 1, ty: 0 },
-            { name: 'BR', x0: Math.floor(w * 0.62), x1: w - 1, y0: Math.floor(h * 0.62), y1: h - 1, tx: w - 1, ty: h - 1 },
-            { name: 'BL', x0: 0, x1: Math.floor(w * 0.38), y0: Math.floor(h * 0.62), y1: h - 1, tx: 0, ty: h - 1 }
-        ];
+        for (var iter = 0; iter < 3; iter++) {
+            var n = cur.length;
+            if (n < 3) break;
+            var sx = 0, sy = 0, sxx = 0, sxy = 0;
+            for (var i = 0; i < n; i++) {
+                var u = horizontal ? cur[i].x : cur[i].y;
+                var v = horizontal ? cur[i].y : cur[i].x;
+                sx += u;
+                sy += v;
+                sxx += u * u;
+                sxy += u * v;
+            }
+            var denom = n * sxx - sx * sx;
+            if (Math.abs(denom) < 1e-9) {
+                a = 0;
+                b = sy / n;
+            } else {
+                a = (n * sxy - sx * sy) / denom;
+                b = (sy - a * sx) / n;
+            }
 
-        var queue = new Int32Array(Math.min(imgArea, 250000));
-        var corners = [];
-        var diag = Math.sqrt(w * w + h * h);
+            if (iter < 2) {
+                var residuals = [];
+                for (var j = 0; j < pts.length; j++) {
+                    var uu = horizontal ? pts[j].x : pts[j].y;
+                    var vv = horizontal ? pts[j].y : pts[j].x;
+                    residuals.push(Math.abs(vv - (a * uu + b)));
+                }
+                var sorted = residuals.slice().sort(function (p, q) { return p - q; });
+                var med = sorted[Math.floor(sorted.length * 0.5)] || 0;
+                var tol = Math.max(2.0, med * 2.5);
+                var filtered = [];
+                for (var k = 0; k < pts.length; k++) {
+                    if (residuals[k] <= tol) filtered.push(pts[k]);
+                }
+                if (filtered.length >= 4) cur = filtered;
+            }
+        }
 
-        for (var zi = 0; zi < zones.length; zi++) {
-            var z = zones[zi];
-            var best = null;
-            var bestScore = -1e9;
+        return { a: a, b: b, horizontal: horizontal };
+    }
 
-            for (var y = z.y0; y <= z.y1; y++) {
-                var rowOff = y * w;
-                for (var x = z.x0; x <= z.x1; x++) {
-                    var idx = rowOff + x;
-                    if (mask[idx] !== 1 || visited[idx] !== 0) continue;
+    /**
+     * Intersect horizontal line (y = aH*x + bH) with vertical line (x = aV*y + bV)
+     */
+    function intersectHV(lineH, lineV) {
+        var denom = 1.0 - lineH.a * lineV.a;
+        if (Math.abs(denom) < 1e-9) return null;
+        var y = (lineH.a * lineV.b + lineH.b) / denom;
+        var x = lineV.a * y + lineV.b;
+        return { x: x, y: y };
+    }
 
-                    // Iterative BFS flood-fill
-                    var head = 0, tail = 0;
-                    queue[tail++] = idx;
-                    visited[idx] = 1;
+    /**
+     * Refine a connected component into a precise 4-corner quadrilateral [TL, TR, BR, BL]
+     * and verify edge coverage along all 4 sides.
+     */
+    function extractQuadFromComponent(labels, cid, comp, w, h) {
+        var minX = comp.minX, maxX = comp.maxX, minY = comp.minY, maxY = comp.maxY;
+        var bw = maxX - minX + 1;
+        var bh = maxY - minY + 1;
 
-                    var cnt = 0, sumX = 0, sumY = 0;
-                    var minX = x, maxX = x, minY = y, maxY = y;
+        var tl0 = comp.tl, tr0 = comp.tr, br0 = comp.br, bl0 = comp.bl;
+        var padH = Math.max(8, bh * 0.14);
+        var padW = Math.max(8, bw * 0.08);
 
-                    while (head < tail) {
-                        var cur = queue[head++];
-                        var cy = (cur / w) | 0;
-                        var cx = cur - cy * w;
-                        cnt++;
-                        sumX += cx;
-                        sumY += cy;
-                        if (cx < minX) minX = cx;
-                        if (cx > maxX) maxX = cx;
-                        if (cy < minY) minY = cy;
-                        if (cy > maxY) maxY = cy;
+        // Helper: expected linear interpolation between two rough endpoints
+        function lerpY(p1, p2, x) {
+            var dx = p2.x - p1.x;
+            return Math.abs(dx) < 1 ? p1.y : p1.y + (p2.y - p1.y) * ((x - p1.x) / dx);
+        }
+        function lerpX(p1, p2, y) {
+            var dy = p2.y - p1.y;
+            return Math.abs(dy) < 1 ? p1.x : p1.x + (p2.x - p1.x) * ((y - p1.y) / dy);
+        }
 
-                        if (tail + 4 < queue.length) {
-                            if (cx > z.x0 && mask[cur - 1] === 1 && visited[cur - 1] === 0) { visited[cur - 1] = 1; queue[tail++] = cur - 1; }
-                            if (cx < z.x1 && mask[cur + 1] === 1 && visited[cur + 1] === 0) { visited[cur + 1] = 1; queue[tail++] = cur + 1; }
-                            if (cy > z.y0 && mask[cur - w] === 1 && visited[cur - w] === 0) { visited[cur - w] = 1; queue[tail++] = cur - w; }
-                            if (cy < z.y1 && mask[cur + w] === 1 && visited[cur + w] === 0) { visited[cur + w] = 1; queue[tail++] = cur + w; }
+        // Sample Top & Bottom outer boundary points
+        var topPts = [];
+        var botPts = [];
+        var xStartT = Math.max(minX, Math.round(tl0.x + (tr0.x - tl0.x) * 0.08));
+        var xEndT   = Math.min(maxX, Math.round(tl0.x + (tr0.x - tl0.x) * 0.92));
+        var stepX   = Math.max(1, Math.floor((xEndT - xStartT) / 140));
+
+        for (var x = xStartT; x <= xEndT; x += stepX) {
+            var expTopY = lerpY(tl0, tr0, x);
+            var yScanTop0 = Math.max(minY, Math.floor(expTopY - padH));
+            var yScanTop1 = Math.min(maxY, Math.ceil(expTopY + padH));
+            for (var yt = yScanTop0; yt <= yScanTop1; yt++) {
+                if (labels[yt * w + x] === cid) {
+                    topPts.push({ x: x, y: yt });
+                    break;
+                }
+            }
+        }
+
+        var xStartB = Math.max(minX, Math.round(bl0.x + (br0.x - bl0.x) * 0.08));
+        var xEndB   = Math.min(maxX, Math.round(bl0.x + (br0.x - bl0.x) * 0.92));
+        var stepXB  = Math.max(1, Math.floor((xEndB - xStartB) / 140));
+
+        for (var xb = xStartB; xb <= xEndB; xb += stepXB) {
+            var expBotY = lerpY(bl0, br0, xb);
+            var yScanBot1 = Math.min(maxY, Math.ceil(expBotY + padH));
+            var yScanBot0 = Math.max(minY, Math.floor(expBotY - padH));
+            for (var yb = yScanBot1; yb >= yScanBot0; yb--) {
+                if (labels[yb * w + xb] === cid) {
+                    botPts.push({ x: xb, y: yb });
+                    break;
+                }
+            }
+        }
+
+        // Sample Left & Right outer boundary points
+        var leftPts = [];
+        var rightPts = [];
+        var yStartL = Math.max(minY, Math.round(tl0.y + (bl0.y - tl0.y) * 0.10));
+        var yEndL   = Math.min(maxY, Math.round(tl0.y + (bl0.y - tl0.y) * 0.90));
+        var stepYL  = Math.max(1, Math.floor((yEndL - yStartL) / 120));
+
+        for (var yl = yStartL; yl <= yEndL; yl += stepYL) {
+            var expLeftX = lerpX(tl0, bl0, yl);
+            var xScanL0 = Math.max(minX, Math.floor(expLeftX - padW));
+            var xScanL1 = Math.min(maxX, Math.ceil(expLeftX + padW));
+            var rowOffL = yl * w;
+            for (var xl = xScanL0; xl <= xScanL1; xl++) {
+                if (labels[rowOffL + xl] === cid) {
+                    leftPts.push({ x: xl, y: yl });
+                    break;
+                }
+            }
+        }
+
+        var yStartR = Math.max(minY, Math.round(tr0.y + (br0.y - tr0.y) * 0.10));
+        var yEndR   = Math.min(maxY, Math.round(tr0.y + (br0.y - tr0.y) * 0.90));
+        var stepYR  = Math.max(1, Math.floor((yEndR - yStartR) / 120));
+
+        for (var yr = yStartR; yr <= yEndR; yr += stepYR) {
+            var expRightX = lerpX(tr0, br0, yr);
+            var xScanR1 = Math.min(maxX, Math.ceil(expRightX + padW));
+            var xScanR0 = Math.max(minX, Math.floor(expRightX - padW));
+            var rowOffR = yr * w;
+            for (var xr = xScanR1; xr >= xScanR0; xr--) {
+                if (labels[rowOffR + xr] === cid) {
+                    rightPts.push({ x: xr, y: yr });
+                    break;
+                }
+            }
+        }
+
+        var lineT = fitLineRobust(topPts, true);
+        var lineB = fitLineRobust(botPts, true);
+        var lineL = fitLineRobust(leftPts, false);
+        var lineR = fitLineRobust(rightPts, false);
+        if (!lineT || !lineB || !lineL || !lineR) return null;
+
+        var TL = intersectHV(lineT, lineL);
+        var TR = intersectHV(lineT, lineR);
+        var BR = intersectHV(lineB, lineR);
+        var BL = intersectHV(lineB, lineL);
+        if (!TL || !TR || !BR || !BL) return null;
+
+        // Sanity checks on fitted quad dimensions & convexity
+        var topW = Math.hypot(TR.x - TL.x, TR.y - TL.y);
+        var botW = Math.hypot(BR.x - BL.x, BR.y - BL.y);
+        var leftH = Math.hypot(BL.x - TL.x, BL.y - TL.y);
+        var rightH = Math.hypot(BR.x - TR.x, BR.y - TR.y);
+
+        if (topW < w * 0.34 || botW < w * 0.34 || leftH < h * 0.05 || rightH < h * 0.05) return null;
+        if (Math.max(topW, botW) / Math.min(topW, botW) > 1.30) return null;
+        if (Math.max(leftH, rightH) / Math.min(leftH, rightH) > 1.30) return null;
+
+        // Verify edge coverage along all 4 sides of the fitted quad (ensures it's a real bordered rectangle!)
+        var sides = [[TL, TR], [TR, BR], [BR, BL], [BL, TL]];
+        var minSideCov = 1.0;
+        var sumCov = 0;
+        var tolR = 4;
+
+        for (var si = 0; si < 4; si++) {
+            var pA = sides[si][0], pB = sides[si][1];
+            var samples = 48;
+            var hits = 0;
+            for (var k = 2; k <= samples - 2; k++) {
+                var t = k / samples;
+                var sx = Math.round(pA.x + (pB.x - pA.x) * t);
+                var sy = Math.round(pA.y + (pB.y - pA.y) * t);
+                var found = false;
+                for (var dy = -tolR; dy <= tolR && !found; dy++) {
+                    var yy = sy + dy;
+                    if (yy < 0 || yy >= h) continue;
+                    var rOff = yy * w;
+                    for (var dx = -tolR; dx <= tolR; dx++) {
+                        var xx = sx + dx;
+                        if (xx >= 0 && xx < w && labels[rOff + xx] === cid) {
+                            found = true;
+                            break;
                         }
                     }
+                }
+                if (found) hits++;
+            }
+            var cov = hits / (samples - 3);
+            if (cov < minSideCov) minSideCov = cov;
+            sumCov += cov;
+        }
 
-                    if (cnt < minArea || cnt > maxArea) continue;
-                    var bw = maxX - minX + 1;
-                    var bh = maxY - minY + 1;
-                    var aspect = bw / bh;
-                    if (aspect < 0.55 || aspect > 1.80) continue;
+        var avgCov = sumCov / 4.0;
+        if (minSideCov < 0.68 || avgCov < 0.78) return null;
 
-                    var fill = cnt / (bw * bh);
-                    if (fill < 0.58) continue;
+        var avgW = (topW + botW) * 0.5;
+        var avgH = (leftH + rightH) * 0.5;
+        var cx = (TL.x + TR.x + BR.x + BL.x) * 0.25;
+        var cy = (TL.y + TR.y + BR.y + BL.y) * 0.25;
 
-                    // Skip blobs glued directly to the very outer frame edge
-                    if (minX <= 1 || minY <= 1 || maxX >= w - 2 || maxY >= h - 2) {
-                        if (fill < 0.75) continue;
+        return {
+            pts: [TL, TR, BR, BL],
+            avgW: avgW,
+            avgH: avgH,
+            ratio: avgW / avgH,
+            cx: cx,
+            cy: cy,
+            minY: Math.min(TL.y, TR.y),
+            maxY: Math.max(BL.y, BR.y),
+            coverage: avgCov,
+            area: avgW * avgH
+        };
+    }
+
+    /**
+     * Detect the 3 Desktop-Standard bordered boxes: [headerBox, instrBox, questionBox]
+     */
+    function findThreeBoxesPass(minRgb, integ, w, h, diffThresh, maxVal, dilatePasses) {
+        var rad = Math.max(8, Math.round(Math.min(w, h) * 0.016));
+        var mask = adaptiveStrokeMask(minRgb, integ, w, h, diffThresh, maxVal, rad);
+        for (var dp = 0; dp < dilatePasses; dp++) {
+            mask = dilate3x3(mask, w, h);
+        }
+
+        var n = w * h;
+        var labels = new Int32Array(n);
+        var queue = new Int32Array(n);
+        var compId = 0;
+        var candidates = [];
+
+        var minBw = w * 0.35;
+        var minBh = h * 0.052;
+        var maxBh = h * 0.68;
+        var minBoxArea = n * 0.022;
+
+        for (var y = 1; y < h - 1; y++) {
+            var rowOff = y * w;
+            for (var x = 1; x < w - 1; x++) {
+                var idx = rowOff + x;
+                if (mask[idx] !== 1 || labels[idx] !== 0) continue;
+
+                compId++;
+                var head = 0, tail = 0;
+                queue[tail++] = idx;
+                labels[idx] = compId;
+
+                var cnt = 0;
+                var minX = x, maxX = x, minY = y, maxY = y;
+                var minSum = x + y, maxSum = x + y, minDiff = x - y, maxDiff = x - y;
+                var tl = { x: x, y: y }, br = { x: x, y: y }, bl = { x: x, y: y }, tr = { x: x, y: y };
+
+                while (head < tail) {
+                    var cur = queue[head++];
+                    var cy = (cur / w) | 0;
+                    var cx = cur - cy * w;
+                    cnt++;
+
+                    if (cx < minX) minX = cx;
+                    if (cx > maxX) maxX = cx;
+                    if (cy < minY) minY = cy;
+                    if (cy > maxY) maxY = cy;
+
+                    var s = cx + cy;
+                    var d = cx - cy;
+                    if (s < minSum) { minSum = s; tl.x = cx; tl.y = cy; }
+                    if (s > maxSum) { maxSum = s; br.x = cx; br.y = cy; }
+                    if (d > maxDiff) { maxDiff = d; tr.x = cx; tr.y = cy; }
+                    if (d < minDiff) { minDiff = d; bl.x = cx; bl.y = cy; }
+
+                    // 8-neighborhood expansion
+                    var yA = cy > 0 ? cy - 1 : 0;
+                    var yB = cy < h - 1 ? cy + 1 : h - 1;
+                    var xA = cx > 0 ? cx - 1 : 0;
+                    var xB = cx < w - 1 ? cx + 1 : w - 1;
+                    for (var ny = yA; ny <= yB; ny++) {
+                        var nOff = ny * w;
+                        for (var nx = xA; nx <= xB; nx++) {
+                            var ni = nOff + nx;
+                            if (mask[ni] === 1 && labels[ni] === 0) {
+                                labels[ni] = compId;
+                                queue[tail++] = ni;
+                            }
+                        }
                     }
+                }
 
-                    var centX = sumX / cnt;
-                    var centY = sumY / cnt;
-                    var distToCorner = Math.sqrt(Math.pow(centX - z.tx, 2) + Math.pow(centY - z.ty, 2)) / diag;
-                    var squareness = 1.0 - Math.abs(1.0 - aspect);
-                    // Prefer solid filled squares closest to the outer corner
-                    var score = fill * 2.2 + squareness * 1.2 - distToCorner * 2.6;
+                var bw = maxX - minX + 1;
+                var bh = maxY - minY + 1;
+                if (bw >= minBw && bh >= minBh && bh <= maxBh && (bw * bh) >= minBoxArea && cnt >= (bw + bh)) {
+                    candidates.push({
+                        cid: compId,
+                        cnt: cnt,
+                        minX: minX, maxX: maxX, minY: minY, maxY: maxY,
+                        tl: tl, tr: tr, br: br, bl: bl
+                    });
+                }
+            }
+        }
 
-                    if (score > bestScore) {
-                        bestScore = score;
-                        best = { x: centX, y: centY, area: cnt, fill: fill };
+        // Extract refined quads & deduplicate by vertical center
+        var quads = [];
+        for (var ci = 0; ci < candidates.length; ci++) {
+            var q = extractQuadFromComponent(labels, candidates[ci].cid, candidates[ci], w, h);
+            if (!q) continue;
+
+            var dupIdx = -1;
+            var yDupTol = Math.max(22, h * 0.032);
+            for (var qi = 0; qi < quads.length; qi++) {
+                if (Math.abs(quads[qi].cy - q.cy) < yDupTol) {
+                    dupIdx = qi;
+                    break;
+                }
+            }
+            if (dupIdx >= 0) {
+                if (q.area > quads[dupIdx].area) quads[dupIdx] = q;
+            } else {
+                quads.push(q);
+            }
+        }
+
+        if (quads.length < 3) return null;
+
+        quads.sort(function (a, b) { return a.cy - b.cy; });
+
+        // Choose best vertically stacked triplet matching Desktop's 3-box proportions:
+        // Box 0 (Header):   ratio ~ 704/242 = 2.91
+        // Box 1 (Instr):    ratio ~ 704/142 = 4.96
+        // Box 2 (Question): ratio ~ 704/524 = 1.34 (up to ~3.2 for old Desktop <25Q)
+        var bestTriplet = null;
+        var bestScore = -1e9;
+
+        for (var i = 0; i < quads.length - 2; i++) {
+            for (var j = i + 1; j < quads.length - 1; j++) {
+                for (var k = j + 1; k < quads.length; k++) {
+                    var b0 = quads[i], b1 = quads[j], b2 = quads[k];
+                    // Must not overlap vertically (compare matching left & right edges so tilted sheets up to 30deg pass!)
+                    var b0BL = b0.pts[3], b0BR = b0.pts[2];
+                    var b1TL = b1.pts[0], b1TR = b1.pts[1], b1BL = b1.pts[3], b1BR = b1.pts[2];
+                    var b2TL = b2.pts[0], b2TR = b2.pts[1];
+                    if (b0BL.y > b1TL.y + 12 || b0BR.y > b1TR.y + 12) continue;
+                    if (b1BL.y > b2TL.y + 12 || b1BR.y > b2TR.y + 12) continue;
+
+                    var minW = Math.min(b0.avgW, b1.avgW, b2.avgW);
+                    var maxW = Math.max(b0.avgW, b1.avgW, b2.avgW);
+                    if (maxW / minW > 1.24) continue;
+
+                    var avgW = (b0.avgW + b1.avgW + b2.avgW) / 3.0;
+                    // Rotation-invariant horizontal alignment: project box centers onto b2's top-edge unit vector
+                    var ex = b2.pts[1].x - b2.pts[0].x;
+                    var ey = b2.pts[1].y - b2.pts[0].y;
+                    var elen = Math.hypot(ex, ey) || 1;
+                    var ux = ex / elen, uy = ey / elen;
+                    var p0 = b0.cx * ux + b0.cy * uy;
+                    var p1 = b1.cx * ux + b1.cy * uy;
+                    var p2 = b2.cx * ux + b2.cy * uy;
+                    var maxAxisDiff = Math.max(
+                        Math.abs(p0 - p1),
+                        Math.abs(p1 - p2),
+                        Math.abs(p0 - p2)
+                    );
+                    if (maxAxisDiff > avgW * 0.14) continue;
+
+                    // Verify approximate relative ratios
+                    if (b0.ratio < 1.8 || b0.ratio > 4.4) continue;
+                    if (b1.ratio < 3.0 || b1.ratio > 7.2) continue;
+                    if (b2.ratio < 0.85 || b2.ratio > 4.5) continue;
+
+                    var widthScore = 1.0 - (maxW - minW) / avgW;
+                    var alignScore = 1.0 - (maxAxisDiff / avgW);
+                    var covScore = (b0.coverage + b1.coverage + b2.coverage) / 3.0;
+                    var ratioPenalty =
+                        Math.abs(Math.log(b0.ratio / 2.91)) +
+                        Math.abs(Math.log(b1.ratio / 4.96)) +
+                        Math.min(Math.abs(Math.log(b2.ratio / 1.34)), 0.6);
+
+                    var totalScore = widthScore * 3.0 + alignScore * 2.5 + covScore * 3.0 - ratioPenalty * 1.6;
+                    if (totalScore > bestScore) {
+                        bestScore = totalScore;
+                        bestTriplet = [b0, b1, b2];
                     }
                 }
             }
-
-            if (!best) {
-                return null;
-            }
-            corners.push(best);
         }
 
-        // Basic quadrilateral sanity check
-        var topW = Math.hypot(corners[1].x - corners[0].x, corners[1].y - corners[0].y);
-        var botW = Math.hypot(corners[2].x - corners[3].x, corners[2].y - corners[3].y);
-        var leftH = Math.hypot(corners[3].x - corners[0].x, corners[3].y - corners[0].y);
-        var rightH = Math.hypot(corners[2].x - corners[1].x, corners[2].y - corners[1].y);
+        return bestTriplet;
+    }
 
-        if (topW < w * 0.25 || botW < w * 0.25 || leftH < h * 0.25 || rightH < h * 0.25) {
-            return null;
-        }
-        return corners; // [TL, TR, BR, BL]
+    function detectThreeBoxes(minRgb, w, h) {
+        var integ = buildIntegral(minRgb, w, h);
+        // Pass 1: Crisp standard threshold with 1-pass 3x3 dilation
+        var boxes = findThreeBoxesPass(minRgb, integ, w, h, 18, 195, 1);
+        if (boxes) return boxes;
+        // Pass 2: Softer threshold for faint photocopies or low-contrast lighting
+        boxes = findThreeBoxesPass(minRgb, integ, w, h, 11, 215, 2);
+        if (boxes) return boxes;
+        // Pass 3: High-contrast fallback without dilation (handles very small/tight scans)
+        return findThreeBoxesPass(minRgb, integ, w, h, 24, 185, 0);
     }
 
     /**
      * Solve 8x8 linear system (Gaussian elimination with partial pivoting) for Projective Homography
-     * Maps rectified destination (u, v) -> source image (sx, sy)
+     * Maps rectified destination (u, v) in [0..dstW] x [0..dstH] -> source image (sx, sy)
      */
-    function computeHomography(srcPts) {
+    function computeHomography(srcPts, dstW, dstH) {
         var dstPts = [
             { x: 0, y: 0 },
-            { x: RECT_W, y: 0 },
-            { x: RECT_W, y: RECT_H },
-            { x: 0, y: RECT_H }
+            { x: dstW - 1, y: 0 },
+            { x: dstW - 1, y: dstH - 1 },
+            { x: 0, y: dstH - 1 }
         ];
 
         var A = [];
@@ -223,16 +578,19 @@
     }
 
     /**
-     * Bilinear perspective warp from source ImageData into rectified 1000 x 1400 Canvas + Grayscale buffer
+     * Bilinear perspective warp of a single detected box into a crisp dstW x dstH Canvas + Grayscale buffer
      */
-    function warpToRectified(srcRgba, srcW, srcH, H) {
+    function warpBox(srcRgba, srcW, srcH, srcPts, dstW, dstH) {
+        var H = computeHomography(srcPts, dstW, dstH);
+        if (!H) return null;
+
         var outCanvas = document.createElement('canvas');
-        outCanvas.width = RECT_W;
-        outCanvas.height = RECT_H;
+        outCanvas.width = dstW;
+        outCanvas.height = dstH;
         var ctx = outCanvas.getContext('2d');
-        var outImg = ctx.createImageData(RECT_W, RECT_H);
+        var outImg = ctx.createImageData(dstW, dstH);
         var dst = outImg.data;
-        var gray = new Uint8Array(RECT_W * RECT_H);
+        var gray = new Uint8Array(dstW * dstH);
 
         var h0 = H[0], h1 = H[1], h2 = H[2];
         var h3 = H[3], h4 = H[4], h5 = H[5];
@@ -241,13 +599,13 @@
         var maxX = srcW - 2;
         var maxY = srcH - 2;
 
-        for (var v = 0; v < RECT_H; v++) {
-            var rowIdx = v * RECT_W;
+        for (var v = 0; v < dstH; v++) {
+            var rowIdx = v * dstW;
             var numX0 = h1 * v + h2;
             var numY0 = h4 * v + h5;
-            var den0  = h7 * v + h8;
+            var den0 = h7 * v + h8;
 
-            for (var u = 0; u < RECT_W; u++) {
+            for (var u = 0; u < dstW; u++) {
                 var denom = h6 * u + den0;
                 var sx = (h0 * u + numX0) / denom;
                 var sy = (h3 * u + numY0) / denom;
@@ -284,31 +642,31 @@
         }
 
         ctx.putImageData(outImg, 0, 0);
-        return { canvas: outCanvas, ctx: ctx, gray: gray };
+        return { canvas: outCanvas, ctx: ctx, gray: gray, width: dstW, height: dstH };
     }
 
     /**
-     * Local-contrast bubble fill metric:
-     * Compares inner core disk (0..0.62*r) against local white paper ring (1.28*r..1.72*r)
+     * Local-contrast bubble fill sampler:
+     * Compares inner core disk (0..0.64*r) against local 75th-percentile paper-white ring (1.28*r..1.72*r)
      */
-    function sampleBubble(gray, cx, cy, r) {
-        var rIn2 = (r * 0.62) * (r * 0.62);
+    function sampleBubble(gray, bw, bh, cx, cy, r) {
+        var rIn2 = (r * 0.64) * (r * 0.64);
         var rBgMin2 = (r * 1.28) * (r * 1.28);
         var rBgMax2 = (r * 1.72) * (r * 1.72);
-        var lim = Math.ceil(r * 1.75);
+        var lim = Math.ceil(r * 1.78);
 
         var inSum = 0, inCnt = 0;
         var bgVals = [];
 
         var xMin = Math.max(0, Math.floor(cx - lim));
-        var xMax = Math.min(RECT_W - 1, Math.ceil(cx + lim));
+        var xMax = Math.min(bw - 1, Math.ceil(cx + lim));
         var yMin = Math.max(0, Math.floor(cy - lim));
-        var yMax = Math.min(RECT_H - 1, Math.ceil(cy + lim));
+        var yMax = Math.min(bh - 1, Math.ceil(cy + lim));
 
         for (var y = yMin; y <= yMax; y++) {
             var dy = y - cy;
             var dy2 = dy * dy;
-            var rowOff = y * RECT_W;
+            var rowOff = y * bw;
             for (var x = xMin; x <= xMax; x++) {
                 var dx = x - cx;
                 var d2 = dx * dx + dy2;
@@ -324,7 +682,6 @@
         if (inCnt === 0) return 0;
         var innerMean = inSum / inCnt;
 
-        // Use 75th percentile of surrounding ring as local paper white (immune to neighboring labels)
         var paperWhite = 235;
         if (bgVals.length > 0) {
             bgVals.sort(function (a, b) { return a - b; });
@@ -344,7 +701,7 @@
             ctx.fillStyle = fillRgba;
             ctx.fill();
         }
-        ctx.lineWidth = lineWidth || 3;
+        ctx.lineWidth = lineWidth || 2.5;
         ctx.strokeStyle = color;
         ctx.stroke();
         ctx.restore();
@@ -352,13 +709,15 @@
 
     /**
      * Main entry point: scan HTMLImageElement / HTMLCanvasElement / HTMLVideoElement
-     * options = { layoutMode: 60|100, totalQuestions: 40, threshold: 0.25, answerKeys: { 1: [1,3,2...], ... }, manualCorners: null }
+     * options = { totalQuestions: 10, sheetQuestions: 50, threshold: 0.28, answerKeys: { 1: [1,3,2...], ... } }
+     * - totalQuestions: number of actual exam questions to grade (1..100)
+     * - sheetQuestions: optional printed sheet template size (e.g. 20/50/80/100) to determine 1..4 column layout
      */
     function scanSheet(sourceEl, options) {
         var opts = options || {};
-        var layoutMode = (opts.layoutMode === 100) ? 100 : 60;
-        var totalQ = Math.max(1, Math.min(layoutMode, opts.totalQuestions || layoutMode));
-        var threshold = (typeof opts.threshold === 'number') ? opts.threshold : 0.25;
+        var totalQ = Math.max(1, Math.min(100, parseInt(opts.totalQuestions, 10) || 50));
+        var sheetQ = Math.max(totalQ, Math.min(100, parseInt(opts.sheetQuestions, 10) || totalQ));
+        var threshold = (typeof opts.threshold === 'number') ? opts.threshold : 0.28;
         var answerKeys = opts.answerKeys || {};
 
         var rawW = sourceEl.videoWidth || sourceEl.naturalWidth || sourceEl.width;
@@ -367,7 +726,7 @@
             return { ok: false, error: 'ไม่สามารถอ่านขนาดภาพได้' };
         }
 
-        // Normalize working resolution (max side 1400px for crispness + speed)
+        // Normalize working resolution (max side 1400px for crisp borders + fast processing)
         var scale = Math.min(1.0, 1400 / Math.max(rawW, rawH));
         var w = Math.max(1, Math.round(rawW * scale));
         var h = Math.max(1, Math.round(rawH * scale));
@@ -378,94 +737,149 @@
         var srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
         srcCtx.drawImage(sourceEl, 0, 0, w, h);
         var imgData = srcCtx.getImageData(0, 0, w, h);
-        var gray = buildGrayscale(imgData.data, w, h);
+        var ch = buildChannels(imgData.data, w, h);
 
-        var corners = opts.manualCorners || detectCorners(gray, w, h);
-        if (!corners) {
+        // Detect the 3 Desktop-Standard bordered boxes: [Header, Instruction, Question]
+        var boxes = detectThreeBoxes(ch.minRgb, w, h);
+        if (!boxes) {
             return {
                 ok: false,
-                error: 'ตรวจไม่พบจุดอ้างอิงสี่เหลี่ยมสีดำครบทั้ง 4 มุม กรุณาถ่ายภาพให้เห็นทั้งแผ่นชัดเจนบนพื้นหลังที่ตัดกับขอบกระดาษ',
-                srcWidth: w,
-                srcHeight: h
+                error: 'ตรวจไม่พบกรอบตารางครบทั้ง 3 ส่วน (หัวกระดาษ, คำแนะนำ/ชุดข้อสอบ, กรอบคำตอบ) กรุณาถ่ายภาพให้เห็นกรอบตารางมาตรฐานทั้ง 3 ส่วนชัดเจนครบทั้งแผ่น'
             };
         }
 
-        var H = computeHomography(corners);
-        if (!H) {
-            return { ok: false, error: 'ไม่สามารถคำนวณการปรับมุมกระดาษได้ (Homography singular)' };
+        var headerBox = boxes[0];
+        var instrBox = boxes[1];
+        var questionBox = boxes[2];
+
+        // Support BOTH fixed-height 25-row Question Box (standard) AND legacy Desktop <25Q compact box
+        var effectiveRows = 25;
+        if (sheetQ < 25) {
+            var expectedStdRatio = BOX_W / QUESTION_STD_H; // 1.344
+            var expectedCompactH = 24 + sheetQ * 20;
+            var expectedCompactRatio = BOX_W / expectedCompactH;
+            if (Math.abs(questionBox.ratio - expectedCompactRatio) < Math.abs(questionBox.ratio - expectedStdRatio)) {
+                effectiveRows = sheetQ;
+            }
+        }
+        var qBoxH = 24 + effectiveRows * 20;
+
+        var hWarp = warpBox(imgData.data, w, h, headerBox.pts, BOX_W, HEADER_H);
+        var iWarp = warpBox(imgData.data, w, h, instrBox.pts, BOX_W, INSTR_H);
+        var qWarp = warpBox(imgData.data, w, h, questionBox.pts, BOX_W, qBoxH);
+        if (!hWarp || !iWarp || !qWarp) {
+            return { ok: false, error: 'ไม่สามารถปรับมุมมองของกรอบตารางได้ กรุณาลองถ่ายภาพใหม่ให้ตรงมากขึ้น' };
         }
 
-        var warped = warpToRectified(imgData.data, w, h, H);
-        var rGray = warped.gray;
-        var rCtx = warped.ctx;
+        // =====================================================================
+        // 1. HEADER BOX (704 x 242): Proctor Absent (ข) / Cancel (ย) + 5-Digit Student ID
+        // =====================================================================
+        var statusCx = BOX_W * 0.094;          // 66.2
+        var absentCy = HEADER_H * 0.510;       // 123.4
+        var cancelCy = HEADER_H * 0.860;       // 208.1
 
-        // 1. Read 5-Digit Student ID
+        var absentFill = sampleBubble(hWarp.gray, BOX_W, HEADER_H, statusCx, absentCy, 8);
+        var voidFill   = sampleBubble(hWarp.gray, BOX_W, HEADER_H, statusCx, cancelCy, 8);
+        var isAbsent   = absentFill >= threshold;
+        var isVoid     = voidFill >= threshold;
+
+        drawCircle(hWarp.ctx, statusCx, absentCy, 10, isAbsent ? '#D97706' : 'rgba(148,163,184,0.65)', isAbsent ? 3 : 1.2, isAbsent ? 'rgba(217,119,6,0.25)' : null);
+        drawCircle(hWarp.ctx, statusCx, cancelCy, 10, isVoid ? '#DC2626' : 'rgba(148,163,184,0.65)', isVoid ? 3 : 1.2, isVoid ? 'rgba(220,38,38,0.25)' : null);
+
+        // 5-Digit Student ID Grid (Right column: x = 704*0.7294 .. 704, 12 rows x 20.17)
+        var idStartX = BOX_W * 0.7294;
+        var idColW   = (BOX_W * 0.2706) / 5.0;
+        var idRowH   = HEADER_H / 12.0;
+
         var idDigits = [];
         for (var d = 0; d < 5; d++) {
-            var cx = 100 + d * 58;
+            var dcx = idStartX + (d + 0.5) * idColW;
             var bestV = -1;
-            var bestScore = 0;
-            var secondScore = 0;
-            for (var v = 0; v <= 9; v++) {
-                var cy = 285 + v * 28;
-                var sc = sampleBubble(rGray, cx, cy, 10.5);
-                if (sc > bestScore) {
-                    secondScore = bestScore;
-                    bestScore = sc;
-                    bestV = v;
-                } else if (sc > secondScore) {
-                    secondScore = sc;
+            var bestSc = 0;
+            var secondSc = 0;
+            var markedInCol = 0;
+
+            for (var r = 0; r <= 9; r++) {
+                var dcy = (r + 2.5) * idRowH;
+                var sc = sampleBubble(hWarp.gray, BOX_W, HEADER_H, dcx, dcy, 8);
+                if (sc >= threshold) markedInCol++;
+                if (sc > bestSc) {
+                    secondSc = bestSc;
+                    bestSc = sc;
+                    bestV = r;
+                } else if (sc > secondSc) {
+                    secondSc = sc;
                 }
             }
-            if (bestV >= 0 && bestScore >= threshold && (bestScore - secondScore) >= 0.06) {
+
+            if (bestV >= 0 && bestSc >= threshold && (markedInCol === 1 || (bestSc - secondSc) >= 0.14)) {
                 idDigits.push(String(bestV));
-                drawCircle(rCtx, cx, 285 + bestV * 28, 12, '#0284C7', 3, 'rgba(2,132,199,0.22)');
+                drawCircle(hWarp.ctx, dcx, (bestV + 2.5) * idRowH, 9.5, '#0284C7', 2.6, 'rgba(2,132,199,0.24)');
             } else {
                 idDigits.push('?');
             }
         }
         var studentId = idDigits.join('');
 
-        // 2. Read Test Set (1..6)
-        var detectedSet = 0;
-        var bestSetScore = 0;
-        for (var sIdx = 1; sIdx <= 6; sIdx++) {
-            var scx = 470 + (sIdx - 1) * 78;
-            var sFill = sampleBubble(rGray, scx, 278, 12);
-            if (sFill >= threshold && sFill > bestSetScore) {
-                bestSetScore = sFill;
-                detectedSet = sIdx;
+        // =====================================================================
+        // 2. INSTRUCTION BOX (704 x 142): Test Set 1..6
+        // =====================================================================
+        var setStartX = BOX_W * 0.328;
+        var setGap    = BOX_W * 0.104;
+        var setCy     = INSTR_H * 0.919; // 130.5 (exact match to both Web SVG 130.5 & Desktop WPF 131.0)
+
+        var markedSets = [];
+        for (var s = 0; s < 6; s++) {
+            var scx = setStartX + s * setGap;
+            // Sample at exact center (and check ±1.5px vertical for Desktop WPF slight variance)
+            var sVal = Math.max(
+                sampleBubble(iWarp.gray, BOX_W, INSTR_H, scx, setCy, 8),
+                sampleBubble(iWarp.gray, BOX_W, INSTR_H, scx, setCy - 1.5, 8)
+            );
+            if (sVal >= threshold) {
+                markedSets.push({ setNo: s + 1, fill: sVal, x: scx, y: setCy });
+            } else {
+                drawCircle(iWarp.ctx, scx, setCy, 9, 'rgba(148,163,184,0.5)', 1.1);
             }
         }
-        if (detectedSet > 0) {
-            drawCircle(rCtx, 470 + (detectedSet - 1) * 78, 278, 14, '#0284C7', 3, 'rgba(2,132,199,0.22)');
+
+        var detectedSet = 0;
+        var multiSetMarked = false;
+        if (markedSets.length === 1) {
+            detectedSet = markedSets[0].setNo;
+            drawCircle(iWarp.ctx, markedSets[0].x, markedSets[0].y, 10, '#0284C7', 2.8, 'rgba(2,132,199,0.24)');
+        } else if (markedSets.length > 1) {
+            markedSets.sort(function (a, b) { return b.fill - a.fill; });
+            if (markedSets[0].fill >= markedSets[1].fill + 0.22 && markedSets[1].fill < threshold + 0.08) {
+                detectedSet = markedSets[0].setNo;
+                drawCircle(iWarp.ctx, markedSets[0].x, markedSets[0].y, 10, '#0284C7', 2.8, 'rgba(2,132,199,0.24)');
+            } else {
+                multiSetMarked = true;
+                for (var ms = 0; ms < markedSets.length; ms++) {
+                    drawCircle(iWarp.ctx, markedSets[ms].x, markedSets[ms].y, 10, '#EA580C', 2.8, 'rgba(234,88,12,0.24)');
+                }
+            }
         }
 
-        // 3. Read Absent / Void special markers
-        var isAbsent = sampleBubble(rGray, 480, 386, 12) >= threshold;
-        var isVoid   = sampleBubble(rGray, 720, 386, 12) >= threshold;
-        if (isAbsent) drawCircle(rCtx, 480, 386, 14, '#D97706', 3.5, 'rgba(217,119,6,0.25)');
-        if (isVoid)   drawCircle(rCtx, 720, 386, 14, '#DC2626', 3.5, 'rgba(220,38,38,0.25)');
-
-        // Pick active answer key
+        // Resolve active answer key
         var usedSet = detectedSet;
         var setFallbackUsed = false;
-        if (!answerKeys[usedSet]) {
+        if (!multiSetMarked && !answerKeys[usedSet]) {
             var availKeys = Object.keys(answerKeys);
             if (availKeys.length > 0) {
                 usedSet = parseInt(availKeys[0], 10);
                 setFallbackUsed = true;
             }
         }
-        var activeKey = answerKeys[usedSet] || [];
+        var activeKey = (!multiSetMarked && answerKeys[usedSet]) ? answerKeys[usedSet] : [];
 
-        // 4. Read Questions 1..totalQ
-        var blockBaseX = (layoutMode === 60) ? [120, 425, 730] : [98, 326, 554, 782];
-        var chStep     = (layoutMode === 60) ? 50 : 39;
-        var rowStartY  = (layoutMode === 60) ? 656 : 648;
-        var rowStepY   = (layoutMode === 60) ? 35 : 28.6;
-        var rowsPerCol = (layoutMode === 60) ? 20 : 25;
-        var bubbleR    = (layoutMode === 60) ? 12 : 9.8;
+        // =====================================================================
+        // 3. QUESTION BOX (704 x qBoxH): 1..100 Questions (25/col, 1..4 cols, Choices 1-2-3-4)
+        //    Column count follows printed sheet size (sheetQ), grading checks 1..totalQ
+        // =====================================================================
+        var itemsPerCol = 25;
+        var totalCols = Math.max(1, Math.ceil(sheetQ / itemsPerCol));
+        var colW = 680.0 / totalCols;
 
         var answers = [];
         var correctCount = 0;
@@ -474,23 +888,20 @@
         var multiCount = 0;
 
         for (var q = 0; q < totalQ; q++) {
-            var col = Math.floor(q / rowsPerCol);
-            var row = q % rowsPerCol;
-            var qcy = rowStartY + row * rowStepY;
-            var bx  = blockBaseX[col];
+            var col = Math.floor(q / itemsPerCol);
+            var row = q % itemsPerCol;
+            var qcy = 22.0 + (row * 20.0) + 10.0; // 32, 52, ..., 512
+            var bx = 62.0 + (col * colW);         // 12 + col*colW + 5 + 31 + 14
 
-            var scores = [];
             var marked = [];
             for (var c = 0; c < 4; c++) {
-                var qcx = bx + c * chStep;
-                var val = sampleBubble(rGray, qcx, qcy, bubbleR);
-                scores.push(val);
+                var qcx = bx + (c * 28.0);
+                var val = sampleBubble(qWarp.gray, BOX_W, qBoxH, qcx, qcy, 8);
                 if (val >= threshold) {
                     marked.push({ choice: c + 1, fill: val, x: qcx, y: qcy });
                 }
             }
 
-            // If 2 bubbles passed threshold only because one is huge and another is tiny smudge, check ratio
             if (marked.length > 1) {
                 marked.sort(function (a, b) { return b.fill - a.fill; });
                 if (marked[0].fill >= marked[1].fill + 0.22 && marked[1].fill < threshold + 0.08) {
@@ -506,16 +917,16 @@
                 blankCount++;
                 status = 'blank';
                 if (expected >= 1 && expected <= 4) {
-                    drawCircle(rCtx, bx + (expected - 1) * chStep, qcy, bubbleR + 2, '#D97706', 2.5, 'rgba(217,119,6,0.14)');
+                    drawCircle(qWarp.ctx, bx + (expected - 1) * 28.0, qcy, 9.5, '#D97706', 2.2, 'rgba(217,119,6,0.14)');
                 }
             } else if (marked.length > 1) {
                 multiCount++;
                 status = 'multi';
                 for (var mi = 0; mi < marked.length; mi++) {
-                    drawCircle(rCtx, marked[mi].x, marked[mi].y, bubbleR + 2, '#EA580C', 3, 'rgba(234,88,12,0.22)');
+                    drawCircle(qWarp.ctx, marked[mi].x, marked[mi].y, 9.5, '#EA580C', 2.6, 'rgba(234,88,12,0.24)');
                 }
                 if (expected >= 1 && expected <= 4) {
-                    drawCircle(rCtx, bx + (expected - 1) * chStep, qcy, bubbleR * 0.45, '#2563EB', 2, '#2563EB');
+                    drawCircle(qWarp.ctx, bx + (expected - 1) * 28.0, qcy, 3.8, '#2563EB', 2, '#2563EB');
                 }
             } else {
                 chosen = marked[0].choice;
@@ -523,16 +934,16 @@
                     if (chosen === expected) {
                         correctCount++;
                         status = 'correct';
-                        drawCircle(rCtx, marked[0].x, marked[0].y, bubbleR + 2.5, '#16A34A', 3.2, 'rgba(22,163,74,0.24)');
+                        drawCircle(qWarp.ctx, marked[0].x, marked[0].y, 9.8, '#16A34A', 2.8, 'rgba(22,163,74,0.24)');
                     } else {
                         wrongCount++;
                         status = 'wrong';
-                        drawCircle(rCtx, marked[0].x, marked[0].y, bubbleR + 2.5, '#DC2626', 3.2, 'rgba(220,38,38,0.24)');
-                        drawCircle(rCtx, bx + (expected - 1) * chStep, qcy, bubbleR + 1.5, '#2563EB', 2.5, 'rgba(37,99,235,0.18)');
+                        drawCircle(qWarp.ctx, marked[0].x, marked[0].y, 9.8, '#DC2626', 2.8, 'rgba(220,38,38,0.24)');
+                        drawCircle(qWarp.ctx, bx + (expected - 1) * 28.0, qcy, 9.0, '#2563EB', 2.2, 'rgba(37,99,235,0.18)');
                     }
                 } else {
                     status = 'marked';
-                    drawCircle(rCtx, marked[0].x, marked[0].y, bubbleR + 2, '#0284C7', 2.5);
+                    drawCircle(qWarp.ctx, marked[0].x, marked[0].y, 9.5, '#0284C7', 2.4);
                 }
             }
 
@@ -544,13 +955,26 @@
             });
         }
 
-        var finalScore = (isAbsent || isVoid) ? 0 : correctCount;
+        // Combine the 3 annotated warped boxes vertically (VConcat — matching Desktop review output)
+        var gap = 8;
+        var outCanvas = document.createElement('canvas');
+        outCanvas.width = BOX_W;
+        outCanvas.height = HEADER_H + gap + INSTR_H + gap + qBoxH;
+        var outCtx = outCanvas.getContext('2d');
+        outCtx.fillStyle = '#CBD5E1';
+        outCtx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+        outCtx.drawImage(hWarp.canvas, 0, 0);
+        outCtx.drawImage(iWarp.canvas, 0, HEADER_H + gap);
+        outCtx.drawImage(qWarp.canvas, 0, HEADER_H + gap + INSTR_H + gap);
+
+        var finalScore = (isAbsent || isVoid || multiSetMarked) ? 0 : correctCount;
 
         return {
             ok: true,
             studentId: studentId,
             detectedSet: detectedSet,
             usedSet: usedSet,
+            multiSetMarked: multiSetMarked,
             setFallbackUsed: setFallbackUsed,
             isAbsent: isAbsent,
             isVoid: isVoid,
@@ -561,15 +985,15 @@
             blankCount: blankCount,
             multiCount: multiCount,
             answers: answers,
-            corners: corners,
-            previewDataUrl: warped.canvas.toDataURL('image/jpeg', 0.86)
+            previewDataUrl: outCanvas.toDataURL('image/jpeg', 0.88)
         };
     }
 
     global.StOmrEngine = {
         scanSheet: scanSheet,
-        RECT_W: RECT_W,
-        RECT_H: RECT_H
+        BOX_W: BOX_W,
+        HEADER_H: HEADER_H,
+        INSTR_H: INSTR_H,
+        QUESTION_STD_H: QUESTION_STD_H
     };
 })(window);
-

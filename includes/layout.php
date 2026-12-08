@@ -157,6 +157,7 @@ function render_public_footer(): void
         <div class="footer-links">
             <h4>เมนูลัด</h4>
             <a href="index.php"><?= svg_icon('home', 14) ?> หน้าแรก</a>
+            <a href="guide.php"><?= svg_icon('book', 14) ?> คู่มือการใช้งาน (วิชาการ / ครู / นักเรียน)</a>
             <a href="student_login.php"><?= svg_icon('user', 14) ?> ตรวจสอบผลสอบนักเรียน</a>
             <a href="teacher_login.php"><?= svg_icon('book', 14) ?> ระบบครูผู้สอน (ออกข้อสอบ / ตรวจ OMR)</a>
             <a href="verify.php"><?= svg_icon('verified', 14) ?> ตรวจสอบความถูกต้องของเอกสาร</a>
@@ -196,33 +197,79 @@ function render_admin_layout_start(string $pageTitle, string $activeMenu): void
         </div>
 
         <nav class="admin-nav">
-            <div class="admin-nav-label">เมนูปฏิบัติงานตามขั้นตอน</div>
-            <a href="index.php" class="admin-nav-item <?= $activeMenu === 'dashboard' ? 'active' : '' ?>">
-                <?= svg_icon('dashboard', 18) ?> <span>1. ภาพรวมระบบ</span>
-            </a>
-            <a href="master_data.php" class="admin-nav-item <?= $activeMenu === 'master_data' ? 'active' : '' ?>">
-                <?= svg_icon('users', 18) ?> <span>2. ข้อมูลพื้นฐาน (วิชา/ครู/นร.)</span>
-            </a>
-            <a href="projects.php" class="admin-nav-item <?= $activeMenu === 'projects' ? 'active' : '' ?>">
-                <?= svg_icon('clipboard', 18) ?> <span>3. โครงการสอบ &amp; มอบหมายวิชา</span>
-            </a>
-            <a href="import.php" class="admin-nav-item <?= $activeMenu === 'import' ? 'active' : '' ?>">
-                <?= svg_icon('upload', 18) ?> <span>4. นำเข้า .STDB (Desktop)</span>
-            </a>
-            <a href="evaluations.php" class="admin-nav-item <?= $activeMenu === 'evaluations' ? 'active' : '' ?>">
-                <?= svg_icon('star', 18) ?> <span>5. ผลประเมิน &amp; ประวัติพิมพ์</span>
-            </a>
-            <a href="settings.php" class="admin-nav-item <?= $activeMenu === 'settings' ? 'active' : '' ?>">
-                <?= svg_icon('settings', 18) ?> <span>6. ตั้งค่าหน้าเว็บ &amp; ฟอร์มพิมพ์</span>
-            </a>
-            <a href="about.php" class="admin-nav-item <?= $activeMenu === 'about' ? 'active' : '' ?>">
-                <?= svg_icon('info', 18) ?> <span>7. เกี่ยวกับระบบ &amp; ผู้พัฒนา</span>
+            <a href="index.php" class="admin-nav-item <?= $activeMenu === 'dashboard' ? 'active' : '' ?>" style="margin-bottom:8px;">
+                <?= svg_icon('dashboard', 18) ?> <span>ภาพรวมระบบวิชาการ</span>
             </a>
 
-            <div class="admin-nav-label" style="margin-top:18px;">หน้าเว็บไซต์</div>
-            <a href="../index.php" target="_blank" class="admin-nav-item">
-                <?= svg_icon('external', 18) ?> <span>เปิดดูหน้าเว็บไซต์จริง</span>
-            </a>
+            <?php
+            $adminGroups = [
+                [
+                    'title' => 'หมวด 1 : ข้อมูลพื้นฐาน & ประกาศ',
+                    'icon'  => 'users',
+                    'keys'  => ['master_data', 'announcements'],
+                    'items' => [
+                        ['key' => 'master_data',   'href' => 'master_data.php',   'icon' => 'users',     'label' => 'ทะเบียนวิชา / ครู / นักเรียน'],
+                        ['key' => 'announcements', 'href' => 'announcements.php', 'icon' => 'megaphone', 'label' => 'ประกาศข่าวสาร & แจ้งเตือน'],
+                    ],
+                ],
+                [
+                    'title' => 'หมวด 2 : ตารางสอน & ตารางสอบ',
+                    'icon'  => 'calendar',
+                    'keys'  => ['class_timetable', 'exam_schedule'],
+                    'items' => [
+                        ['key' => 'class_timetable', 'href' => 'class_timetable.php', 'icon' => 'timetable', 'label' => 'จัดตารางเรียน / ตารางสอน'],
+                        ['key' => 'exam_schedule',   'href' => 'exam_schedule.php',   'icon' => 'calendar',  'label' => 'จัดตารางสอบ & ห้องสอบ'],
+                    ],
+                ],
+                [
+                    'title' => 'หมวด 3 : งานจัดสอบ & ระบบ OMR',
+                    'icon'  => 'clipboard',
+                    'keys'  => ['projects', 'import'],
+                    'items' => [
+                        ['key' => 'projects', 'href' => 'projects.php', 'icon' => 'clipboard', 'label' => 'โครงการสอบ & มอบหมายวิชา'],
+                        ['key' => 'import',   'href' => 'import.php',   'icon' => 'upload',    'label' => 'นำเข้า .STDB (Desktop)'],
+                    ],
+                ],
+                [
+                    'title' => 'หมวด 4 : วัดผล ตัดเกรด & รายงาน',
+                    'icon'  => 'grade',
+                    'keys'  => ['grade_approval', 'reports', 'evaluations'],
+                    'items' => [
+                        ['key' => 'grade_approval', 'href' => 'grade_approval.php', 'icon' => 'grade', 'label' => 'ตรวจสรุปเกรด & อนุมัติ (ปพ.5)'],
+                        ['key' => 'reports',        'href' => 'reports.php',        'icon' => 'print', 'label' => 'ศูนย์พิมพ์รายงาน & ทะเบียน A4'],
+                        ['key' => 'evaluations',    'href' => 'evaluations.php',    'icon' => 'star',  'label' => 'ผลประเมินผู้สอน & ประวัติพิมพ์'],
+                    ],
+                ],
+                [
+                    'title' => 'หมวด 5 : ตั้งค่าระบบ & คู่มือ',
+                    'icon'  => 'settings',
+                    'keys'  => ['settings', 'about'],
+                    'items' => [
+                        ['key' => 'settings', 'href' => 'settings.php',             'icon' => 'settings', 'label' => 'ตั้งค่าหน้าเว็บ ธีมสี & ผู้ลงนาม'],
+                        ['key' => 'about',    'href' => 'about.php',                'icon' => 'info',     'label' => 'เกี่ยวกับระบบ & ผู้พัฒนา'],
+                        ['key' => 'guide',    'href' => '../guide.php?role=admin',  'icon' => 'book',     'label' => 'คู่มือฝ่ายวิชาการ', 'blank' => true],
+                        ['key' => 'home',     'href' => '../index.php',             'icon' => 'external', 'label' => 'เปิดดูหน้าเว็บไซต์จริง', 'blank' => true],
+                    ],
+                ],
+            ];
+            foreach ($adminGroups as $grp):
+                $hasAct = in_array($activeMenu, $grp['keys'], true);
+                $isOpen = $hasAct || $activeMenu === 'dashboard';
+            ?>
+                <details class="nav-cat-group <?= $hasAct ? 'has-active' : '' ?>" <?= $isOpen ? 'open' : '' ?>>
+                    <summary class="nav-cat-head">
+                        <span class="nav-cat-title"><?= svg_icon($grp['icon'], 15) ?> <?= e($grp['title']) ?></span>
+                        <span class="nav-cat-chev"><?= svg_icon('chevron_down', 15) ?></span>
+                    </summary>
+                    <div class="nav-cat-body">
+                        <?php foreach ($grp['items'] as $it): ?>
+                            <a href="<?= e($it['href']) ?>" <?= !empty($it['blank']) ? 'target="_blank"' : '' ?> class="admin-nav-item <?= $activeMenu === $it['key'] ? 'active' : '' ?>">
+                                <?= svg_icon($it['icon'], 16) ?> <span><?= e($it['label']) ?></span>
+                            </a>
+                        <?php endforeach; ?>
+                    </div>
+                </details>
+            <?php endforeach; ?>
         </nav>
 
         <div class="admin-sidebar-foot">
@@ -291,30 +338,72 @@ function render_teacher_layout_start(string $pageTitle, string $activeMenu, ?arr
         </div>
 
         <nav class="admin-nav">
-            <div class="admin-nav-label">ขั้นตอนปฏิบัติงานครูผู้สอน</div>
-            <a href="index.php" class="admin-nav-item <?= $activeMenu === 'dashboard' ? 'active' : '' ?>">
-                <?= svg_icon('dashboard', 18) ?> <span>1. รายวิชาที่รับผิดชอบ</span>
-            </a>
-            <a href="questions.php<?= e($esParam) ?>" class="admin-nav-item <?= $activeMenu === 'questions' ? 'active' : '' ?>">
-                <?= svg_icon('book', 18) ?> <span>2. คลังข้อสอบ</span>
-            </a>
-            <a href="exam_paper.php<?= e($esParam) ?>" class="admin-nav-item <?= $activeMenu === 'exam_paper' ? 'active' : '' ?>">
-                <?= svg_icon('shuffle', 18) ?> <span>3. สร้างชุดข้อสอบ &amp; เฉลย</span>
-            </a>
-            <a href="answer_sheet.php<?= e($esParam) ?>" class="admin-nav-item <?= $activeMenu === 'answer_sheet' ? 'active' : '' ?>">
-                <?= svg_icon('omr', 18) ?> <span>4. สร้างกระดาษคำตอบ OMR</span>
-            </a>
-            <a href="omr_grader.php<?= e($esParam) ?>" class="admin-nav-item <?= $activeMenu === 'omr_grader' ? 'active' : '' ?>">
-                <?= svg_icon('camera', 18) ?> <span>5. ตรวจข้อสอบ OMR</span>
-            </a>
-            <a href="score_report.php<?= e($esParam) ?>" class="admin-nav-item <?= $activeMenu === 'score_report' ? 'active' : '' ?>">
-                <?= svg_icon('chart', 18) ?> <span>6. รายงานผลคะแนน</span>
+            <a href="index.php" class="admin-nav-item <?= $activeMenu === 'dashboard' ? 'active' : '' ?>" style="margin-bottom:8px;">
+                <?= svg_icon('dashboard', 18) ?> <span>หน้าหลัก &amp; ตารางสอน/คุมสอบ</span>
             </a>
 
-            <div class="admin-nav-label" style="margin-top:18px;">หน้าเว็บไซต์</div>
-            <a href="../index.php" target="_blank" class="admin-nav-item">
-                <?= svg_icon('external', 18) ?> <span>เปิดหน้าเว็บไซต์โรงเรียน</span>
-            </a>
+            <?php
+            $teacherGroups = [
+                [
+                    'title' => 'หมวด 1 : การสอน เวลาเรียน & ประกาศ',
+                    'icon'  => 'timetable',
+                    'keys'  => ['timetable', 'attendance', 'announcements'],
+                    'items' => [
+                        ['key' => 'timetable',     'href' => 'timetable.php',             'icon' => 'timetable', 'label' => 'ตารางสอนของฉัน (จ.–ศ.)'],
+                        ['key' => 'attendance',    'href' => 'attendance.php' . $esParam, 'icon' => 'check_circle', 'label' => 'เช็คชื่อ & บันทึกเวลาเรียน'],
+                        ['key' => 'announcements', 'href' => 'announcements.php',         'icon' => 'megaphone', 'label' => 'ประกาศข่าวสารถึงนักเรียน'],
+                    ],
+                ],
+                [
+                    'title' => 'หมวด 2 : เก็บคะแนน & ตัดเกรด (ปพ.5)',
+                    'icon'  => 'grade',
+                    'keys'  => ['gradebook'],
+                    'items' => [
+                        ['key' => 'gradebook',       'href' => 'gradebook.php' . $esParam,       'icon' => 'grade', 'label' => 'โครงสร้างคะแนน กรอกคะแนน & ตัดเกรด'],
+                        ['key' => 'gradebook_print', 'href' => 'gradebook_print.php' . $esParam, 'icon' => 'print', 'label' => 'พิมพ์แบบบันทึกผลการเรียน (ปพ.5)', 'blank' => true],
+                    ],
+                ],
+                [
+                    'title' => 'หมวด 3 : งานออกข้อสอบ & ตรวจ OMR',
+                    'icon'  => 'omr',
+                    'keys'  => ['questions', 'exam_paper', 'answer_sheet', 'omr_grader'],
+                    'items' => [
+                        ['key' => 'questions',    'href' => 'questions.php' . $esParam,    'icon' => 'book',    'label' => 'คลังข้อสอบ'],
+                        ['key' => 'exam_paper',   'href' => 'exam_paper.php' . $esParam,   'icon' => 'shuffle', 'label' => 'สร้างชุดข้อสอบ & เฉลย'],
+                        ['key' => 'answer_sheet', 'href' => 'answer_sheet.php' . $esParam, 'icon' => 'omr',     'label' => 'สร้างกระดาษคำตอบ OMR'],
+                        ['key' => 'omr_grader',   'href' => 'omr_grader.php' . $esParam,   'icon' => 'camera',  'label' => 'ตรวจข้อสอบ OMR อัตโนมัติ'],
+                    ],
+                ],
+                [
+                    'title' => 'หมวด 4 : รายงาน พิมพ์เอกสาร & คู่มือ',
+                    'icon'  => 'document',
+                    'keys'  => ['score_report'],
+                    'items' => [
+                        ['key' => 'score_report', 'href' => 'score_report.php' . $esParam, 'icon' => 'chart',    'label' => 'รายงานผลคะแนนสอบรายวิชา'],
+                        ['key' => 'roster_print', 'href' => 'roster_print.php' . $esParam, 'icon' => 'list',     'label' => 'พิมพ์รายชื่อ / เช็คชื่อ / กรอกคะแนน', 'blank' => true],
+                        ['key' => 'guide',        'href' => '../guide.php?role=teacher',   'icon' => 'book',     'label' => 'คู่มือครูผู้สอน', 'blank' => true],
+                        ['key' => 'home',         'href' => '../index.php',                'icon' => 'external', 'label' => 'เปิดหน้าเว็บไซต์โรงเรียน', 'blank' => true],
+                    ],
+                ],
+            ];
+            foreach ($teacherGroups as $grp):
+                $hasAct = in_array($activeMenu, $grp['keys'], true);
+                $isOpen = $hasAct || $activeMenu === 'dashboard';
+            ?>
+                <details class="nav-cat-group <?= $hasAct ? 'has-active' : '' ?>" <?= $isOpen ? 'open' : '' ?>>
+                    <summary class="nav-cat-head">
+                        <span class="nav-cat-title"><?= svg_icon($grp['icon'], 15) ?> <?= e($grp['title']) ?></span>
+                        <span class="nav-cat-chev"><?= svg_icon('chevron_down', 15) ?></span>
+                    </summary>
+                    <div class="nav-cat-body">
+                        <?php foreach ($grp['items'] as $it): ?>
+                            <a href="<?= e($it['href']) ?>" <?= !empty($it['blank']) ? 'target="_blank"' : '' ?> class="admin-nav-item <?= $activeMenu === $it['key'] ? 'active' : '' ?>">
+                                <?= svg_icon($it['icon'], 16) ?> <span><?= e($it['label']) ?></span>
+                            </a>
+                        <?php endforeach; ?>
+                    </div>
+                </details>
+            <?php endforeach; ?>
         </nav>
 
         <div class="admin-sidebar-foot">

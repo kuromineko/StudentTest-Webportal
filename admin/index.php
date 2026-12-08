@@ -9,6 +9,9 @@ $masterSubj    = (int)$pdo->query('SELECT COUNT(*) FROM subjects')->fetchColumn(
 $teachersTotal = (int)$pdo->query('SELECT COUNT(*) FROM teachers')->fetchColumn();
 $studentsTotal = (int)$pdo->query('SELECT COUNT(*) FROM students')->fetchColumn();
 $resultsTotal  = (int)$pdo->query('SELECT COUNT(*) FROM exam_results')->fetchColumn();
+$gradeTotal    = (int)$pdo->query('SELECT COUNT(*) FROM grade_structures')->fetchColumn();
+$gradePending  = (int)$pdo->query('SELECT COUNT(*) FROM grade_structures WHERE is_published = 0')->fetchColumn();
+$annActive     = (int)$pdo->query('SELECT COUNT(*) FROM announcements WHERE is_active = 1')->fetchColumn();
 
 $recentLogs = $pdo->query('SELECT * FROM import_logs ORDER BY id DESC LIMIT 8')->fetchAll();
 
@@ -46,27 +49,42 @@ render_admin_layout_start('ภาพรวมระบบ (Dashboard)', 'dashboa
     </div>
 </div>
 
-<!-- ทางลัดขั้นตอนการทำงานแบบ BookMark 2551 -->
-<div class="steps-grid" style="margin:0 0 22px;">
+<!-- ทางลัดหมวดงานหลักของฝ่ายวิชาการ -->
+<div class="steps-grid" style="margin:0 0 22px; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));">
     <div class="step-card">
         <div class="step-num">1</div>
-        <h3>ข้อมูลพื้นฐาน (วิชา / ครู / นักเรียน)</h3>
-        <p style="margin-bottom:14px;">เพิ่มรายวิชา บัญชีครูผู้สอน และรายชื่อนักเรียนผ่านหน้าเว็บ หรือนำเข้าจำนวนมากจากไฟล์ Excel (.xlsx / .csv) ได้ทันที</p>
-        <a href="master_data.php" class="btn btn-primary btn-sm"><?= svg_icon('users', 15) ?> จัดการข้อมูลพื้นฐาน</a>
+        <h3>ข้อมูลพื้นฐาน &amp; ประกาศ</h3>
+        <p style="margin-bottom:14px;">จัดการรายวิชา ครู นักเรียน (รองรับ Excel) และประกาศข่าวสารถึงครู/นักเรียน (ใช้งานอยู่ <?= number_format($annActive) ?> ประกาศ)</p>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <a href="master_data.php" class="btn btn-primary btn-sm"><?= svg_icon('users', 14) ?> ข้อมูลพื้นฐาน</a>
+            <a href="announcements.php" class="btn btn-secondary btn-sm"><?= svg_icon('megaphone', 14) ?> ประกาศข่าว</a>
+        </div>
     </div>
     <div class="step-card">
         <div class="step-num">2</div>
-        <h3>โครงการสอบ &amp; มอบหมายรายวิชา</h3>
-        <p style="margin-bottom:14px;">สร้างโครงการสอบใหม่ กำหนดรายวิชาและครูผู้สอน ตรวจสอบคะแนน และเปิด/ปิดการประกาศผลสอบแต่ละโครงการ</p>
-        <a href="projects.php" class="btn btn-secondary btn-sm"><?= svg_icon('clipboard', 15) ?> จัดการโครงการสอบ</a>
+        <h3>ตารางสอน &amp; ตารางสอบ</h3>
+        <p style="margin-bottom:14px;">จัดตารางเรียน จ.–ศ. 8 คาบ (เตือนครูสอนชนคาบอัตโนมัติ) และจัดตารางสอบประจำภาคเรียนพร้อมพิมพ์ A4</p>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <a href="class_timetable.php" class="btn btn-secondary btn-sm"><?= svg_icon('timetable', 14) ?> ตารางสอน</a>
+            <a href="exam_schedule.php" class="btn btn-secondary btn-sm"><?= svg_icon('calendar', 14) ?> ตารางสอบ</a>
+        </div>
     </div>
     <div class="step-card">
         <div class="step-num">3</div>
-        <h3>นำเข้า .STDB หรือตั้งค่าเว็บไซต์</h3>
-        <p style="margin-bottom:14px;">รองรับการอัปโหลดผลสอบจากโปรแกรม StudentTest Desktop เมนู 5 และปรับแต่งธีมสี หัวข้อประเมิน ฟอร์มพิมพ์ A4</p>
+        <h3>งานจัดสอบ &amp; ตรวจ OMR</h3>
+        <p style="margin-bottom:14px;">สร้างโครงการสอบ มอบหมายวิชาให้ครู นำเข้าไฟล์ .STDB จากโปรแกรม Desktop และควบคุมการประกาศผลสอบ</p>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <a href="projects.php" class="btn btn-secondary btn-sm"><?= svg_icon('clipboard', 14) ?> โครงการสอบ</a>
             <a href="import.php" class="btn btn-secondary btn-sm"><?= svg_icon('upload', 14) ?> นำเข้า .STDB</a>
-            <a href="settings.php" class="btn btn-secondary btn-sm"><?= svg_icon('palette', 14) ?> ตั้งค่าเว็บ</a>
+        </div>
+    </div>
+    <div class="step-card">
+        <div class="step-num">4</div>
+        <h3>ตัดเกรด ปพ.5 &amp; พิมพ์รายงาน</h3>
+        <p style="margin-bottom:14px;">ตรวจสอบ/อนุมัติเกรด ปพ.5 (รอตรวจสอบ <?= number_format($gradePending) ?> จาก <?= number_format($gradeTotal) ?> วิชา) และศูนย์พิมพ์เอกสาร A4</p>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <a href="grade_approval.php" class="btn btn-primary btn-sm"><?= svg_icon('grade', 14) ?> อนุมัติเกรด</a>
+            <a href="reports.php" class="btn btn-secondary btn-sm"><?= svg_icon('print', 14) ?> พิมพ์รายงาน A4</a>
         </div>
     </div>
 </div>

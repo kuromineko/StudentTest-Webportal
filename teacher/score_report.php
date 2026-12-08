@@ -19,7 +19,7 @@ $esId        = (int)$activeSubject['id'];
 $projectId   = (int)$activeSubject['portal_project_id'];
 $subjectCode = (string)$activeSubject['subject_code'];
 $classLevel  = (string)$activeSubject['class_level'];
-$maxScore    = max(1, (int)$activeSubject['total_questions'] ?: 40);
+$maxScore    = max(1, (int)$activeSubject['total_questions'] ?: 50);
 $roomFilter  = trim((string)($_GET['room'] ?? ''));
 
 // รายการห้องเรียนในชั้นนี้
@@ -46,16 +46,32 @@ $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $rows = $stmt->fetchAll();
 
-// คำนวณสถิติวัดผล (เข้าสอบ, ขาดสอบ, สูงสุด, ต่ำสุด, ค่าเฉลี่ย, S.D., ผ่านเกณฑ์)
+// คำนวณสถิติวัดผล (เข้าสอบ, ขาดสอบ, สูงสุด, ต่ำสุด, ค่าเฉลี่ย, S.D., ผ่านเกณฑ์, แยกระดับคุณภาพ)
 $totalStu   = count($rows);
 $scoresList = [];
 $passCount  = 0;
+$tierCount  = [
+    'excellent' => 0,
+    'good'      => 0,
+    'fair'      => 0,
+    'improve'   => 0,
+];
 foreach ($rows as $r) {
     if ($r['score'] !== null) {
-        $sc = (float)$r['score'];
+        $sc  = (float)$r['score'];
+        $pct = ($sc / $maxScore) * 100.0;
         $scoresList[] = $sc;
-        if (($sc / $maxScore) * 100 >= 50.0) {
+        if ($pct >= 50.0) {
             $passCount++;
+        }
+        if ($pct >= 80.0) {
+            $tierCount['excellent']++;
+        } elseif ($pct >= 70.0) {
+            $tierCount['good']++;
+        } elseif ($pct >= 50.0) {
+            $tierCount['fair']++;
+        } else {
+            $tierCount['improve']++;
         }
     }
 }
@@ -82,7 +98,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'xlsx') {
         $hasSc = ($r['score'] !== null);
         $sc    = $hasSc ? (float)$r['score'] : 0.0;
         $pct   = $hasSc ? round(($sc / $maxScore) * 100, 1) : 0.0;
-        $ev    = $hasSc ? score_evaluation($pct)['label'] : 'ยังไม่เข้าสอบ';
+        $ev    = $hasSc ? score_evaluation($pct)['label'] : 'ขาดสอบ / ยังไม่เข้าสอบ';
         $xlRows[] = [
             (string)$seq++,
             (string)$r['student_id'],
@@ -101,49 +117,15 @@ if (isset($_GET['export']) && $_GET['export'] === 'xlsx') {
         'name'    => $subjectCode . '_' . $classLevel,
         'headers' => ['ที่', 'รหัสนักเรียน', 'ชื่อ - นามสกุล', 'ชั้น/ห้อง', 'คะแนนที่ได้', 'คะแนนเต็ม', 'ร้อยละ', 'ผลการประเมิน'],
         'rows'    => $xlRows,
-        'widths'  => [8, 16, 32, 12, 14, 12, 12, 18],
+        'widths'  => [8, 16, 32, 12, 14, 12, 12, 20],
     ]]);
 }
 
 render_teacher_layout_start('รายงานผลคะแนนรายวิชา', 'score_report', $activeSubject);
 ?>
 
-<style>
-@media print {
-    .admin-sidebar, .admin-topbar, .no-print { display: none !important; }
-    .admin-shell { display: block !important; }
-    .admin-main { margin: 0 !important; }
-    .admin-content { padding: 0 !important; }
-    body { background: #fff !important; font-family: 'TH SarabunPSK', 'TH Sarabun New', 'Sarabun', Tahoma, sans-serif !important; font-size: 15pt !important; }
-    .print-report-head { display: block !important; text-align: center; border-bottom: 2px solid #1B3B6F; padding-bottom: 8px; margin-bottom: 12px; }
-    .print-sig-row { display: grid !important; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 24px; text-align: center; page-break-inside: avoid; }
-    .card { border: none !important; box-shadow: none !important; }
-    .card-header { display: none !important; }
-    .data-table th, .data-table td { border: 1px solid #475569 !important; padding: 4px 8px !important; font-size: 14.5pt !important; }
-}
-.print-report-head, .print-sig-row { display: none; }
-</style>
-
-<!-- หัวกระดาษทางการ (แสดงเฉพาะตอนสั่งพิมพ์ A4) -->
-<div class="print-report-head">
-    <h2 style="margin:0; font-size:21pt; color:#1B3B6F;"><?= e($s['school_name']) ?></h2>
-    <div style="font-size:17pt; font-weight:700;">แบบรายงานผลคะแนนการสอบรายวิชา</div>
-    <div style="font-size:15.5pt;">
-        รายวิชา <strong><?= e($subjectCode) ?> <?= e($activeSubject['subject_name']) ?></strong>
-        · ระดับชั้น <strong><?= e($classLevel) ?><?= $roomFilter !== '' ? '/' . e($roomFilter) : '' ?></strong>
-        · <?= e($activeSubject['project_name']) ?> (<?= e($activeSubject['semester']) ?>/<?= e($activeSubject['academic_year']) ?>)
-    </div>
-    <div style="font-size:14.5pt; margin-top:4px;">
-        ครูผู้สอน: <strong><?= e($teacher['full_name']) ?></strong>
-        · เข้าสอบ <?= $testedCount ?>/<?= $totalStu ?> คน
-        · สูงสุด <?= format_score_num($maxGot) ?> · ต่ำสุด <?= format_score_num($minGot) ?>
-        · เฉลี่ย <?= number_format($avgScore, 2) ?> (S.D. = <?= number_format($sdScore, 2) ?>)
-        · ผ่านเกณฑ์ <?= $passPct ?>%
-    </div>
-</div>
-
-<!-- แถบควบคุมเลือกวิชา/ห้อง + ปุ่มพิมพ์/Export -->
-<div class="card no-print" style="margin-bottom:20px;">
+<!-- แถบควบคุมเลือกวิชา/ห้อง + ปุ่มพิมพ์ทางการ/Export -->
+<div class="card" style="margin-bottom:20px;">
     <div class="card-body" style="padding:12px 18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
         <form method="get" action="score_report.php" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             <select name="es_id" class="form-control" style="width:auto; min-width:250px;" onchange="this.form.submit()">
@@ -161,9 +143,12 @@ render_teacher_layout_start('รายงานผลคะแนนรายว
             </select>
         </form>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="window.print()">
-                <?= svg_icon('print', 14) ?> พิมพ์ใบรายงานคะแนน A4
-            </button>
+            <a href="roster_print.php?es_id=<?= $esId ?>&room=<?= rawurlencode($roomFilter) ?>" target="_blank" class="btn btn-secondary btn-sm">
+                <?= svg_icon('list', 14) ?> พิมพ์รายชื่อ / ใบเช็คชื่อ / ใบกรอกคะแนน
+            </a>
+            <a href="score_report_print.php?es_id=<?= $esId ?>&room=<?= rawurlencode($roomFilter) ?>" target="_blank" class="btn btn-primary btn-sm">
+                <?= svg_icon('print', 14) ?> พิมพ์แบบรายงานทางการ (A4)
+            </a>
             <a href="score_report.php?es_id=<?= $esId ?>&room=<?= rawurlencode($roomFilter) ?>&export=xlsx" class="btn btn-success btn-sm">
                 <?= svg_icon('excel', 14) ?> ส่งออก Excel (.xlsx)
             </a>
@@ -172,12 +157,12 @@ render_teacher_layout_start('รายงานผลคะแนนรายว
 </div>
 
 <!-- การ์ดสถิติ 4 ช่อง -->
-<div class="stats-grid no-print" style="margin-bottom:20px;">
+<div class="stats-grid" style="margin-bottom:18px;">
     <div class="stat-card">
         <div class="stat-icon blue"><?= svg_icon('users', 24) ?></div>
         <div>
             <div class="stat-value"><?= $testedCount ?> / <?= $totalStu ?></div>
-            <div class="stat-label">เข้าสอบแล้ว (ยังไม่สอบ <?= $absentCount ?> คน)</div>
+            <div class="stat-label">เข้าสอบแล้ว (ขาดสอบ/ยังไม่สอบ <?= $absentCount ?> คน)</div>
         </div>
     </div>
     <div class="stat-card">
@@ -203,10 +188,27 @@ render_teacher_layout_start('รายงานผลคะแนนรายว
     </div>
 </div>
 
+<!-- แถบสรุปจำนวนนักเรียนแยกตามระดับคุณภาพ -->
+<div class="card" style="margin-bottom:20px;">
+    <div class="card-body" style="padding:12px 18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; font-size:13.5px;">
+        <strong style="color:var(--primary);"><?= svg_icon('award', 15) ?> สรุประดับคุณภาพผลการสอบ:</strong>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <span class="badge badge-excellent">ดีเยี่ยม (≥80%): <?= $tierCount['excellent'] ?> คน</span>
+            <span class="badge badge-good">ดี (70–79%): <?= $tierCount['good'] ?> คน</span>
+            <span class="badge badge-fair">พอใช้ (50–69%): <?= $tierCount['fair'] ?> คน</span>
+            <span class="badge badge-improve">ควรปรับปรุง (&lt;50%): <?= $tierCount['improve'] ?> คน</span>
+            <span class="badge badge-draft">ขาดสอบ/ยังไม่สอบ: <?= $absentCount ?> คน</span>
+        </div>
+    </div>
+</div>
+
 <!-- ตารางคะแนนรายบุคคล -->
 <div class="card">
     <div class="card-header">
         <h2><?= svg_icon('clipboard', 19) ?> ตารางผลคะแนน: <?= e($subjectCode) ?> <?= e($activeSubject['subject_name']) ?> (ชั้น <?= e($classLevel) ?><?= $roomFilter !== '' ? '/' . e($roomFilter) : '' ?>)</h2>
+        <a href="score_report_print.php?es_id=<?= $esId ?>&room=<?= rawurlencode($roomFilter) ?>" target="_blank" class="btn btn-secondary btn-sm">
+            <?= svg_icon('eye', 14) ?> ดูตัวอย่างเอกสารราชการ A4
+        </a>
     </div>
     <div class="table-responsive">
         <table class="data-table">
@@ -218,7 +220,7 @@ render_teacher_layout_start('รายงานผลคะแนนรายว
                     <th class="text-center" style="width:95px;">ชั้น/ห้อง</th>
                     <th class="text-center" style="width:110px;">คะแนนที่ได้</th>
                     <th class="text-center" style="width:95px;">ร้อยละ</th>
-                    <th class="text-center" style="width:120px;">ผลการประเมิน</th>
+                    <th class="text-center" style="width:140px;">ผลการประเมิน</th>
                 </tr>
             </thead>
             <tbody>
@@ -230,7 +232,7 @@ render_teacher_layout_start('รายงานผลคะแนนรายว
                         $hasSc = ($r['score'] !== null);
                         $sc    = $hasSc ? (float)$r['score'] : 0.0;
                         $pct   = $hasSc ? round(($sc / $maxScore) * 100, 1) : 0.0;
-                        $ev    = $hasSc ? score_evaluation($pct) : ['label' => 'ยังไม่เข้าสอบ', 'class' => 'badge-draft'];
+                        $ev    = $hasSc ? score_evaluation($pct) : ['label' => 'ขาดสอบ / ยังไม่เข้าสอบ', 'class' => 'badge-draft'];
                         ?>
                         <tr>
                             <td class="text-center"><?= $idx + 1 ?></td>
@@ -254,19 +256,4 @@ render_teacher_layout_start('รายงานผลคะแนนรายว
     </div>
 </div>
 
-<!-- ช่องลงนามตอนสั่งพิมพ์ -->
-<div class="print-sig-row">
-    <div>
-        <div>ลงชื่อ ............................................................</div>
-        <div style="font-weight:700;">( <?= e($teacher['full_name']) ?> )</div>
-        <div>ครูผู้สอน / ผู้รายงานผล</div>
-    </div>
-    <div>
-        <div>ลงชื่อ ............................................................</div>
-        <div style="font-weight:700;">( ........................................................ )</div>
-        <div>หัวหน้ากลุ่มบริหารงานวิชาการ</div>
-    </div>
-</div>
-
 <?php render_teacher_layout_end(); ?>
-

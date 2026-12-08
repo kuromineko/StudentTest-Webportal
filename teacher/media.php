@@ -6,8 +6,7 @@
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 
 if (!is_teacher_logged_in() && !is_admin_logged_in()) {
-    http_response_code(403);
-    exit('Forbidden');
+    render_stealth_404();
 }
 
 $file = basename((string)($_GET['file'] ?? ''));

@@ -17,8 +17,8 @@ $esId        = (int)$activeSubject['id'];
 $projectId   = (int)$activeSubject['portal_project_id'];
 $subjectCode = (string)$activeSubject['subject_code'];
 $classLevel  = (string)$activeSubject['class_level'];
-$totalQ      = max(1, min(100, (int)$activeSubject['total_questions'] ?: 40));
-$autoLayout  = ($totalQ > 60) ? 100 : 60;
+$totalQ      = max(1, min(100, (int)$activeSubject['total_questions'] ?: 50));
+$totalCols   = max(1, (int)ceil($totalQ / 25));
 
 // โหลดชุดเฉลยทั้งหมดของวิชานี้
 $kStmt = $pdo->prepare('SELECT test_set, answers_csv, total_questions FROM answer_keys WHERE portal_project_id = :pid AND subject_code = :sc AND class_level = :lvl ORDER BY test_set ASC');
@@ -116,15 +116,19 @@ render_teacher_layout_start('ตรวจข้อสอบ OMR อัตโน�
             <!-- ตั้งค่าการสแกน -->
             <div class="form-grid-2" style="margin-bottom:12px;">
                 <div class="form-group" style="margin-bottom:0;">
-                    <label class="form-label">แบบกระดาษ OMR</label>
-                    <select id="omrLayoutMode" class="form-control">
-                        <option value="60" <?= $autoLayout === 60 ? 'selected' : '' ?>>แบบ 60 ข้อ (3 คอลัมน์)</option>
-                        <option value="100" <?= $autoLayout === 100 ? 'selected' : '' ?>>แบบ 100 ข้อ (4 คอลัมน์)</option>
+                    <label class="form-label">แบบกระดาษคำตอบที่ใช้พิมพ์ (ข้อสอบจริง <?= $totalQ ?> ข้อ)</label>
+                    <select id="omrSheetQuestions" class="form-control">
+                        <option value="<?= $totalQ ?>">ตามจำนวนข้อจริง (<?= $totalQ ?> ข้อ · <?= $totalCols ?> คอลัมน์)</option>
+                        <?php foreach ([20 => '1 คอลัมน์', 50 => '2 คอลัมน์', 80 => '4 คอลัมน์', 100 => '4 คอลัมน์เต็มแผ่น'] as $optQ => $optDesc): ?>
+                            <?php if ($optQ >= $totalQ && $optQ !== $totalQ): ?>
+                                <option value="<?= $optQ ?>">แบบ <?= $optQ ?> ข้อ (<?= $optDesc ?>)</option>
+                            <?php endif; ?>
+                        <?php endforeach; ?>
                     </select>
                 </div>
                 <div class="form-group" style="margin-bottom:0;">
-                    <label class="form-label">ความไวในการอ่านรอยฝน: <strong id="thrValLabel">0.25</strong></label>
-                    <input type="range" id="omrThreshold" min="0.16" max="0.44" step="0.01" value="0.25" style="width:100%; margin-top:8px;">
+                    <label class="form-label">ความไวในการอ่านรอยฝน: <strong id="thrValLabel">0.28</strong></label>
+                    <input type="range" id="omrThreshold" min="0.16" max="0.46" step="0.01" value="0.28" style="width:100%; margin-top:8px;">
                 </div>
             </div>
 
@@ -150,7 +154,7 @@ render_teacher_layout_start('ตรวจข้อสอบ OMR อัตโน�
                     <video id="omrVideo" autoplay playsinline muted style="width:100%; display:block; max-height:360px; object-fit:contain;"></video>
                     <div style="position:absolute; inset:8% 12%; border:2px dashed #22C55E; border-radius:6px; pointer-events:none; box-shadow:0 0 0 9999px rgba(0,0,0,0.22);"></div>
                     <div style="position:absolute; bottom:8px; left:0; right:0; text-align:center; color:#FEF08A; font-size:12px; font-weight:700; text-shadow:0 1px 3px #000;">
-                        จัดให้จุดสี่เหลี่ยมสีดำทั้ง 4 มุมอยู่ภายในกรอบสีเขียว
+                        ถ่ายภาพให้เห็นกรอบตารางทั้ง 3 ส่วน (หัวกระดาษ, คำแนะนำ, ข้อสอบ) ชัดเจนทั้งหน้า
                     </div>
                 </div>
                 <div style="display:flex; gap:8px;">
@@ -164,7 +168,7 @@ render_teacher_layout_start('ตรวจข้อสอบ OMR อัตโน�
             <!-- สถานะและผลการอ่านแผ่นล่าสุด -->
             <div id="scanStatusBox" class="alert alert-info" style="font-size:13.5px; margin-bottom:14px;">
                 <?= svg_icon('info', 17) ?>
-                <div>พร้อมตรวจข้อสอบ OMR — เลือกภาพกระดาษคำตอบหรือเปิดกล้องเพื่อเริ่มสแกน (ประมวลผลบนเครื่องของคุณ 100% รวดเร็วและไม่กินทรัพยากรโฮสต์)</div>
+                <div>พร้อมตรวจข้อสอบ OMR มาตรฐานเดียวกับ Desktop — ใช้ได้ทั้งกระดาษที่พิมพ์จากเว็บและจากโปรแกรม Desktop (ประมวลผลบนเบราว์เซอร์ 100%)</div>
             </div>
 
             <!-- ฟอร์มตรวจสอบและยืนยันบันทึกคะแนนของแผ่นล่าสุด -->
@@ -283,7 +287,7 @@ render_teacher_layout_start('ตรวจข้อสอบ OMR อัตโน�
         students: <?= json_encode($studentLookup, JSON_UNESCAPED_UNICODE) ?>
     };
 
-    var elLayout    = document.getElementById('omrLayoutMode');
+    var elSheetQ    = document.getElementById('omrSheetQuestions');
     var elThreshold = document.getElementById('omrThreshold');
     var elThrLabel  = document.getElementById('thrValLabel');
     var elAutoSave  = document.getElementById('omrAutoSave');
@@ -331,7 +335,7 @@ render_teacher_layout_start('ตรวจข้อสอบ OMR อัตโน�
     }
 
     async function saveScoreToServer(sid, scoreVal, overwrite) {
-        var resp = await fetch('omr_api.php', {
+        var resp = await fetch('<?= e(portal_url('omr_api.php')) ?>', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -359,9 +363,10 @@ render_teacher_layout_start('ตรวจข้อสอบ OMR อัตโน�
 
     async function runScanOnElement(el, sourceLabel, isBatch) {
         lastLoadedSource = el;
+        var printedSheetQ = Math.max(CONFIG.totalQuestions, Math.min(100, parseInt(elSheetQ.value, 10) || CONFIG.totalQuestions));
         var res = StOmrEngine.scanSheet(el, {
-            layoutMode: parseInt(elLayout.value, 10),
             totalQuestions: CONFIG.totalQuestions,
+            sheetQuestions: printedSheetQ,
             threshold: parseFloat(elThreshold.value),
             answerKeys: CONFIG.answerKeys
         });
@@ -385,20 +390,21 @@ render_teacher_layout_start('ตรวจข้อสอบ OMR อัตโน�
         elResScore.value = res.score;
 
         var flags = [];
-        if (res.isAbsent) flags.push('ฝนช่องขาดสอบ');
-        if (res.isVoid) flags.push('ฝนช่องยกเลิกกระดาษ');
+        if (res.isAbsent) flags.push('ฝนช่องขาดสอบ (ข)');
+        if (res.isVoid) flags.push('ฝนช่องยกเลิกกระดาษ (ย) — ข้ามการบันทึกอัตโนมัติ');
+        if (res.multiSetMarked) flags.push('ฝนรหัสชุดข้อสอบมากกว่า 1 ชุด');
         if (res.setFallbackUsed) flags.push('ไม่พบชุดข้อสอบที่ฝน — ใช้เฉลยชุดที่ ' + res.usedSet);
 
         elResInfo.innerHTML = matched
             ? '<strong style="color:#15803D;">พบในทะเบียน: ' + matched.name + ' (' + matched.room + ')</strong>'
             : '<strong style="color:#B45309;">อ่านรหัสได้ "' + res.studentId + '" (ไม่พบตรงในทะเบียน — ตรวจสอบ/แก้ไขรหัสก่อนบันทึก)</strong>';
 
-        elResStats.textContent = 'ชุดข้อสอบ: ชุดที่ ' + (res.detectedSet || res.usedSet)
+        elResStats.textContent = 'ชุดข้อสอบ: ' + (res.multiSetMarked ? 'ฝนซ้ำหลายชุด' : ('ชุดที่ ' + (res.detectedSet || res.usedSet || '-')))
             + ' | ถูก ' + res.correctCount + ' · ผิด ' + res.wrongCount
             + ' · เว้นว่าง ' + res.blankCount + ' · ฝนซ้ำ ' + res.multiCount
             + (flags.length ? ' | หมายเหตุ: ' + flags.join(', ') : '');
 
-        if (elAutoSave.checked && matched) {
+        if (elAutoSave.checked && matched && !res.isVoid && !res.multiSetMarked) {
             var saved = await saveScoreToServer(matched.id, res.score, false);
             if (saved.ok) {
                 elLiveCount.textContent = saved.graded_count;

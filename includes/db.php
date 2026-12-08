@@ -102,10 +102,22 @@ function db(): PDO
         PDO::ATTR_EMULATE_PREPARES   => false,
     ]);
 
+    // High-concurrency SQLite tuning for school-wide traffic
+    $pdo->exec('PRAGMA busy_timeout = 10000;');
     $pdo->exec('PRAGMA journal_mode = WAL;');
+    $pdo->exec('PRAGMA synchronous = NORMAL;');
+    $pdo->exec('PRAGMA temp_store = MEMORY;');
+    $pdo->exec('PRAGMA cache_size = -16000;');
     $pdo->exec('PRAGMA foreign_keys = ON;');
 
-    init_portal_schema($pdo);
+    // Run schema migration ONLY when schema version changes (avoids write-locks on every read request!)
+    $targetVersion = 5;
+    $curVersion = (int)$pdo->query('PRAGMA user_version;')->fetchColumn();
+    if ($curVersion < $targetVersion) {
+        init_portal_schema($pdo);
+        $pdo->exec('PRAGMA user_version = ' . $targetVersion . ';');
+    }
+
     return $pdo;
 }
 
@@ -256,6 +268,135 @@ function init_portal_schema(PDO $pdo): void
             updated_at TEXT NOT NULL,
             UNIQUE(portal_project_id, subject_code, class_level, test_set)
         );
+
+        CREATE TABLE IF NOT EXISTS exam_schedules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            portal_project_id INTEGER NOT NULL,
+            exam_date TEXT NOT NULL,
+            start_time TEXT NOT NULL DEFAULT '08:30',
+            end_time TEXT NOT NULL DEFAULT '09:30',
+            class_level TEXT NOT NULL DEFAULT '',
+            subject_code TEXT NOT NULL DEFAULT '',
+            subject_name TEXT NOT NULL DEFAULT '',
+            exam_room TEXT NOT NULL DEFAULT '',
+            proctor_name TEXT NOT NULL DEFAULT '',
+            note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (portal_project_id) REFERENCES exam_projects(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_schedules_date ON exam_schedules(exam_date, start_time);
+        CREATE INDEX IF NOT EXISTS idx_schedules_project ON exam_schedules(portal_project_id, class_level);
+
+        CREATE TABLE IF NOT EXISTS announcements (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            content TEXT NOT NULL,
+            author_role TEXT NOT NULL DEFAULT 'admin',
+            author_code TEXT NOT NULL DEFAULT '',
+            author_name TEXT NOT NULL DEFAULT '',
+            target_audience TEXT NOT NULL DEFAULT 'all',
+            target_level TEXT NOT NULL DEFAULT '',
+            target_room TEXT NOT NULL DEFAULT '',
+            is_pinned INTEGER NOT NULL DEFAULT 0,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_announcements_active ON announcements(is_active, is_pinned, created_at);
+
+        CREATE TABLE IF NOT EXISTS class_timetables (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            semester TEXT NOT NULL DEFAULT '1',
+            academic_year TEXT NOT NULL DEFAULT '',
+            day_of_week INTEGER NOT NULL,
+            period_no INTEGER NOT NULL,
+            start_time TEXT NOT NULL DEFAULT '',
+            end_time TEXT NOT NULL DEFAULT '',
+            class_level TEXT NOT NULL,
+            room TEXT NOT NULL DEFAULT '',
+            subject_code TEXT NOT NULL DEFAULT '',
+            subject_name TEXT NOT NULL DEFAULT '',
+            teacher_code TEXT NOT NULL DEFAULT '',
+            teacher_name TEXT NOT NULL DEFAULT '',
+            classroom TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            UNIQUE(semester, academic_year, day_of_week, period_no, class_level, room)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_timetable_class ON class_timetables(semester, academic_year, class_level, room);
+        CREATE INDEX IF NOT EXISTS idx_timetable_teacher ON class_timetables(semester, academic_year, teacher_code);
+
+        CREATE TABLE IF NOT EXISTS attendance_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subject_code TEXT NOT NULL,
+            class_level TEXT NOT NULL DEFAULT '',
+            room TEXT NOT NULL DEFAULT '',
+            attend_date TEXT NOT NULL,
+            period_no INTEGER NOT NULL DEFAULT 1,
+            student_id TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'present',
+            note TEXT NOT NULL DEFAULT '',
+            recorded_by TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL,
+            UNIQUE(subject_code, attend_date, period_no, student_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_attendance_subj_date ON attendance_records(subject_code, class_level, attend_date);
+        CREATE INDEX IF NOT EXISTS idx_attendance_student ON attendance_records(student_id, attend_date);
+
+        CREATE TABLE IF NOT EXISTS grade_structures (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            semester TEXT NOT NULL DEFAULT '1',
+            academic_year TEXT NOT NULL DEFAULT '',
+            subject_code TEXT NOT NULL,
+            subject_name TEXT NOT NULL DEFAULT '',
+            class_level TEXT NOT NULL DEFAULT '',
+            teacher_code TEXT NOT NULL DEFAULT '',
+            teacher_name TEXT NOT NULL DEFAULT '',
+            credits REAL NOT NULL DEFAULT 1.0,
+            w_collect1 REAL NOT NULL DEFAULT 20,
+            w_midterm REAL NOT NULL DEFAULT 20,
+            w_collect2 REAL NOT NULL DEFAULT 30,
+            w_final REAL NOT NULL DEFAULT 30,
+            label_c1 TEXT NOT NULL DEFAULT 'เก็บก่อนกลางภาค',
+            label_mid TEXT NOT NULL DEFAULT 'สอบกลางภาค',
+            label_c2 TEXT NOT NULL DEFAULT 'เก็บหลังกลางภาค',
+            label_fin TEXT NOT NULL DEFAULT 'สอบปลายภาค',
+            is_published INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            UNIQUE(semester, academic_year, subject_code, class_level)
+        );
+
+        CREATE TABLE IF NOT EXISTS grade_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            structure_id INTEGER NOT NULL,
+            student_id TEXT NOT NULL,
+            s_collect1 REAL NOT NULL DEFAULT 0,
+            s_midterm REAL NOT NULL DEFAULT 0,
+            s_collect2 REAL NOT NULL DEFAULT 0,
+            s_final REAL NOT NULL DEFAULT 0,
+            total_score REAL NOT NULL DEFAULT 0,
+            grade_code TEXT NOT NULL DEFAULT '0',
+            special_status TEXT NOT NULL DEFAULT '',
+            note TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL,
+            UNIQUE(structure_id, student_id),
+            FOREIGN KEY (structure_id) REFERENCES grade_structures(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_grade_records_student ON grade_records(student_id);
+
+        CREATE TABLE IF NOT EXISTS security_rate_limits (
+            scope TEXT NOT NULL,
+            key_hash TEXT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            first_at INTEGER NOT NULL DEFAULT 0,
+            locked_until INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (scope, key_hash)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_rate_limits_lock ON security_rate_limits(locked_until);
 
         CREATE TABLE IF NOT EXISTS printed_documents (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

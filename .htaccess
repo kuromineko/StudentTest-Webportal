@@ -1,14 +1,23 @@
-# StudentTest Web Portal - Security & Routing Rules (Apache / cPanel / DirectAdmin)
-Options -Indexes
+# StudentTest Web Portal - Security, Anti-Scan & Extensionless Clean URL Rules
+# Compatible with Apache 2.4+ (cPanel / DirectAdmin / XAMPP / Laragon) in root OR subfolder
+
+Options -Indexes -MultiViews
+DirectoryIndex index.php
+
+# Hide server & PHP signature where permitted
+ServerSignature Off
 
 <IfModule mod_headers.c>
-    Header set X-Content-Type-Options "nosniff"
-    Header set X-Frame-Options "SAMEORIGIN"
-    Header set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always unset X-Powered-By
+    Header unset X-Powered-By
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "same-origin"
+    Header always set Permissions-Policy "geolocation=(), microphone=(), payment=(), camera=(self)"
 </IfModule>
 
-# Block hidden files & sensitive extensions
-<FilesMatch "(^\.|\.(sqlite|sqlite3|db|stdb|STDB|sql|log|ini|bak)$)">
+# Hard block dotfiles & sensitive extensions (fallback even if mod_rewrite is off)
+<FilesMatch "(^\.|\.(sqlite|sqlite3|db|stdb|STDB|sql|log|ini|bak|md|yml|yaml|json|lock|sh|env)$|^LICENSE$)">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -18,3 +27,39 @@ Options -Indexes
     </IfModule>
 </FilesMatch>
 
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Signal PHP that extensionless Clean URLs are active on this server
+    RewriteRule ^ - [E=ST_CLEAN_URLS:1]
+
+    # 1. Block known automated URL/vulnerability scanners immediately (stealth 404)
+    RewriteCond %{HTTP_USER_AGENT} (sqlmap|nikto|dirbuster|gobuster|ffuf|wfuzz|nmap|masscan|wpscan|acunetix|nessus|hydra|feroxbuster|nuclei|dirsearch|burpsuite|zgrab) [NC]
+    RewriteRule ^ - [R=404,L]
+
+    # 2. Block direct HTTP access to internal directories, dotfiles & metadata files (stealth 404)
+    RewriteCond %{ENV:REDIRECT_STATUS} ^$
+    RewriteRule ^(\.git|\.github|data|includes)(/|$) not_found.php [L,NC]
+
+    RewriteCond %{ENV:REDIRECT_STATUS} ^$
+    RewriteRule \.(sqlite|sqlite3|db|stdb|sql|log|ini|bak|md|yml|yaml|json|lock|sh|env)$ not_found.php [L,NC]
+
+    RewriteCond %{ENV:REDIRECT_STATUS} ^$
+    RewriteRule ^LICENSE$ not_found.php [L,NC]
+
+    # 3. Hide .php completely: any external request containing .php returns stealth 404
+    RewriteCond %{ENV:REDIRECT_STATUS} ^$
+    RewriteCond %{THE_REQUEST} \s/+[^\s?]*\.php(?:[\s?]|$) [NC]
+    RewriteRule ^ not_found.php [L]
+
+    # 4. Serve clean extensionless URLs internally (/student_dashboard -> student_dashboard.php)
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME}.php -f
+    RewriteRule ^(.+?)/?$ $1.php [L,QSA]
+
+    # 5. Route all nonexistent paths to stealth 404 handler (works in root or any subfolder)
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ not_found.php [L]
+</IfModule>

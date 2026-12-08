@@ -16,12 +16,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $username = trim((string)($_POST['username'] ?? ''));
         $password = (string)($_POST['password'] ?? '');
-        if ($username === '' || $password === '') {
-            $error = 'กรุณากรอกชื่อผู้ใช้และรหัสผ่านให้ครบถ้วน';
-        } elseif (login_admin($username, $password)) {
+        $res = login_admin_attempt($username, $password);
+        if ($res['ok']) {
             redirect('admin/index.php');
         } else {
-            $error = 'ชื่อผู้ใช้หรือรหัสผ่านฝ่ายวิชาการไม่ถูกต้อง';
+            $error = $res['error'];
         }
     }
 }

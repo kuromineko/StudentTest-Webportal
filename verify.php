@@ -11,11 +11,21 @@ $snap = [];
 $hashValid = false;
 $scoresStillCurrent = true;
 $searched = ($code !== '');
+$rateLimitedErr = '';
 
 if ($searched) {
-    $stmt = $pdo->prepare('SELECT * FROM printed_documents WHERE UPPER(verify_token) = UPPER(:c1) OR UPPER(doc_code) = UPPER(:c2) LIMIT 1');
-    $stmt->execute([':c1' => $code, ':c2' => $code]);
-    $doc = $stmt->fetch();
+    $ip = get_client_ip();
+    $chkVerify = rate_limit_check('verify_doc', $ip, 20, 300, 600);
+    if (!$chkVerify['allowed']) {
+        $rateLimitedErr = 'มีการค้นหารหัสเอกสารผิดพลาดหลายครั้งเกินกำหนด กรุณารออีก ' . format_wait_minutes($chkVerify['retry_after']) . ' แล้วลองใหม่';
+    } else {
+        $stmt = $pdo->prepare('SELECT * FROM printed_documents WHERE UPPER(verify_token) = UPPER(:c1) OR UPPER(doc_code) = UPPER(:c2) LIMIT 1');
+        $stmt->execute([':c1' => $code, ':c2' => $code]);
+        $doc = $stmt->fetch();
+        if (!$doc) {
+            rate_limit_hit('verify_doc', $ip, 20, 300, 600);
+        }
+    }
 
     if ($doc) {
         $expectedHash = compute_document_hash(
@@ -91,7 +101,9 @@ render_head('ตรวจสอบความถูกต้องของเ�
             </div>
         </div>
 
-        <?php if (!$searched): ?>
+        <?php if ($rateLimitedErr !== ''): ?>
+            <div class="alert alert-error"><?= svg_icon('alert', 18) ?><div><?= e($rateLimitedErr) ?></div></div>
+        <?php elseif (!$searched): ?>
             <div class="card">
                 <div class="card-body" style="text-align:center; padding:48px 20px;">
                     <div style="color:var(--primary); margin-bottom:12px;"><?= svg_icon('qrcode', 48) ?></div>

@@ -5,17 +5,15 @@
  */
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    render_stealth_404();
+}
+
 header('Content-Type: application/json; charset=UTF-8');
 
 if (!is_teacher_logged_in() && !is_admin_logged_in()) {
     http_response_code(401);
     echo json_encode(['ok' => false, 'error' => 'Session หมดอายุ กรุณาเข้าสู่ระบบครูผู้สอนใหม่']);
-    exit;
-}
-
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    http_response_code(405);
-    echo json_encode(['ok' => false, 'error' => 'Method not allowed']);
     exit;
 }
 

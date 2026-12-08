@@ -240,7 +240,8 @@ $schoolType    = (string)($snap['school_type'] ?? $s['school_type']);
 $schoolAddress = (string)($snap['school_address'] ?? $s['school_address']);
 $schoolPhone   = (string)($snap['school_phone'] ?? $s['school_phone']);
 
-$verifyUrl = get_portal_base_url($s) . '/verify.php?code=' . rawurlencode((string)$doc['verify_token']);
+$verifyPath = clean_urls_enabled() ? '/verify?code=' : '/verify.php?code=';
+$verifyUrl  = get_portal_base_url($s) . $verifyPath . rawurlencode((string)$doc['verify_token']);
 $qrSvg     = StQrCode::renderSvg($verifyUrl, 66, '#111827', '#FFFFFF');
 $shortHash = strtoupper(substr((string)$doc['doc_hash'], 0, 16));
 
@@ -686,9 +687,6 @@ $accent   = sanitize_hex_color($s['theme_accent'] ?? '#C9A227', '#C9A227');
         <div class="doc-meta-top">
             <div>
                 <strong>แบบรายงานผลสัมฤทธิ์ทางการสอบ (ระบบสารสนเทศวัดผล)</strong>
-                <?php if ($schoolId !== ''): ?>
-                    <div>รหัสสถานศึกษา สพฐ. <?= e($schoolId) ?></div>
-                <?php endif; ?>
             </div>
             <div class="doc-meta-right">
                 <div>เลขที่เอกสาร: <strong><?= e($doc['doc_code']) ?></strong></div>

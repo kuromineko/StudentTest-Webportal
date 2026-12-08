@@ -121,8 +121,226 @@ foreach ($evStmt->fetchAll() as $evRow) {
     $allEvaluatedByProj[(int)$evRow['portal_project_id']][(string)$evRow['subject_code']] = $evRow;
 }
 
-// โหมดแสดงผล: ระบุ project_id หรือ 'history' (ดูภาพรวมย้อนหลังทุกภาคเรียน)
-$viewMode = isset($_GET['view']) && $_GET['view'] === 'history' ? 'history' : 'project';
+// โหมดแสดงผล 5 หมวดหลัก:
+// 1. news (ข่าวประกาศ) | 2. timetable (ตารางเรียน จ.-ศ.) | 3. schedule (ปฏิทินและตารางสอบ)
+// 4. grades (เวลาเรียนและเกรด ปพ.5) | 5. project / history (ผลคะแนนสอบและประวัติย้อนหลัง)
+$reqView     = trim((string)($_GET['view'] ?? ''));
+$studentLvl  = (string)$student['level'];
+$studentRoom = (string)$student['room'];
+$defTerm     = current_academic_term();
+
+// ---------- หมวด 1: ข่าวประกาศจากฝ่ายวิชาการและครูผู้สอน ----------
+$annStmt = $pdo->prepare("
+    SELECT * FROM announcements
+    WHERE is_active = 1
+      AND target_audience IN ('all', 'students')
+      AND (target_level = '' OR target_level = :lvl)
+      AND (target_room = '' OR target_room = :rm)
+    ORDER BY is_pinned DESC, id DESC
+");
+$annStmt->execute([':lvl' => $studentLvl, ':rm' => $studentRoom]);
+$studentAnnouncements = $annStmt->fetchAll();
+$pinnedAnnouncements  = array_values(array_filter($studentAnnouncements, function ($a) {
+    return (int)$a['is_pinned'] === 1;
+}));
+$annSrcFilter = trim((string)($_GET['src'] ?? 'all'));
+if (!in_array($annSrcFilter, ['all', 'admin', 'teacher'], true)) {
+    $annSrcFilter = 'all';
+}
+
+// ---------- หมวด 2: ตารางเรียนประจำสัปดาห์ (จ.-ศ.) ----------
+$ttTermsStmt = $pdo->prepare("
+    SELECT DISTINCT semester, academic_year FROM class_timetables
+    WHERE class_level = :lvl AND (room = :rm OR room = '')
+    ORDER BY academic_year DESC, semester DESC
+");
+$ttTermsStmt->execute([':lvl' => $studentLvl, ':rm' => $studentRoom]);
+$ttTerms = $ttTermsStmt->fetchAll();
+
+$ttSem  = trim((string)($_GET['tt_sem'] ?? ''));
+$ttYear = trim((string)($_GET['tt_year'] ?? ''));
+if (($ttSem === '' || $ttYear === '') && !empty($ttTerms)) {
+    $ttSem  = (string)$ttTerms[0]['semester'];
+    $ttYear = (string)$ttTerms[0]['academic_year'];
+} elseif ($ttSem === '' || $ttYear === '') {
+    $ttSem  = $defTerm['semester'];
+    $ttYear = $defTerm['academic_year'];
+}
+
+$ttGrid  = [];
+$ttCount = 0;
+$ttSlotStmt = $pdo->prepare("
+    SELECT * FROM class_timetables
+    WHERE semester = :s AND academic_year = :y AND class_level = :lvl AND (room = :rm OR room = '')
+    ORDER BY CASE WHEN room = :rm2 THEN 1 ELSE 0 END ASC, day_of_week ASC, period_no ASC
+");
+$ttSlotStmt->execute([':s' => $ttSem, ':y' => $ttYear, ':lvl' => $studentLvl, ':rm' => $studentRoom, ':rm2' => $studentRoom]);
+foreach ($ttSlotStmt->fetchAll() as $slot) {
+    $d = (int)$slot['day_of_week'];
+    $p = (int)$slot['period_no'];
+    if (!isset($ttGrid[$d][$p])) {
+        $ttCount++;
+    }
+    $ttGrid[$d][$p] = $slot;
+}
+$schoolTtCfg   = school_timetable_config();
+$schoolPeriods = $schoolTtCfg['periods'];
+$ttLunchAfter  = (int)$schoolTtCfg['lunch_after'];
+$ttLunchText   = $schoolTtCfg['lunch_label'] . ' (' . $schoolTtCfg['lunch_start'] . '–' . $schoolTtCfg['lunch_end'] . ' น.)';
+
+// ---------- หมวด 3: ปฏิทินและตารางสอบ ----------
+$stuSchedStmt = $pdo->prepare("
+    SELECT sc.*, ep.project_name, ep.semester, ep.academic_year
+    FROM exam_schedules sc
+    INNER JOIN exam_projects ep ON ep.id = sc.portal_project_id
+    WHERE sc.class_level = '' OR sc.class_level = :lvl
+    ORDER BY sc.exam_date ASC, sc.start_time ASC, sc.id ASC
+");
+$stuSchedStmt->execute([':lvl' => $studentLvl]);
+$studentSchedules = $stuSchedStmt->fetchAll();
+
+$todayYmd = date('Y-m-d');
+$schedulesByDate = [];
+$upcomingSchedules = [];
+foreach ($studentSchedules as $sc) {
+    $d = (string)$sc['exam_date'];
+    $schedulesByDate[$d][] = $sc;
+    if ($d >= $todayYmd) {
+        $upcomingSchedules[] = $sc;
+    }
+}
+$nextExam = !empty($upcomingSchedules) ? $upcomingSchedules[0] : null;
+$nextExamDays = null;
+if ($nextExam !== null) {
+    $nextExamDays = (int)floor((strtotime((string)$nextExam['exam_date']) - strtotime($todayYmd)) / 86400);
+}
+
+// เดือนที่กำลังเปิดดูในปฏิทิน (YYYY-MM)
+$calYm = trim((string)($_GET['ym'] ?? ''));
+if (!preg_match('/^\d{4}-\d{2}$/', $calYm)) {
+    if ($nextExam !== null) {
+        $calYm = substr((string)$nextExam['exam_date'], 0, 7);
+    } elseif (!empty($studentSchedules)) {
+        $calYm = substr((string)$studentSchedules[count($studentSchedules) - 1]['exam_date'], 0, 7);
+    } else {
+        $calYm = date('Y-m');
+    }
+}
+
+// ---------- หมวด 4: สถิติเวลาเรียน และเกรด ปพ.5 ที่อนุมัติแล้ว ----------
+$gradeTermsStmt = $pdo->prepare("
+    SELECT DISTINCT gs.semester, gs.academic_year
+    FROM grade_records gr
+    INNER JOIN grade_structures gs ON gs.id = gr.structure_id
+    WHERE gr.student_id = :sid AND gs.is_published = 1
+    ORDER BY gs.academic_year DESC, gs.semester DESC
+");
+$gradeTermsStmt->execute([':sid' => $studentId]);
+$gradeTerms = $gradeTermsStmt->fetchAll();
+
+$gSem  = trim((string)($_GET['g_sem'] ?? ''));
+$gYear = trim((string)($_GET['g_year'] ?? ''));
+if (($gSem === '' || $gYear === '') && !empty($gradeTerms)) {
+    $gSem  = (string)$gradeTerms[0]['semester'];
+    $gYear = (string)$gradeTerms[0]['academic_year'];
+} elseif ($gSem === '' || $gYear === '') {
+    $gSem  = $defTerm['semester'];
+    $gYear = $defTerm['academic_year'];
+}
+
+$approvedGradesStmt = $pdo->prepare("
+    SELECT gs.subject_code, gs.subject_name, gs.credits, gs.teacher_name,
+           gs.w_collect1, gs.w_midterm, gs.w_collect2, gs.w_final,
+           gs.label_c1, gs.label_mid, gs.label_c2, gs.label_fin,
+           gr.s_collect1, gr.s_midterm, gr.s_collect2, gr.s_final,
+           gr.total_score, gr.grade_code, gr.special_status, gr.note
+    FROM grade_records gr
+    INNER JOIN grade_structures gs ON gs.id = gr.structure_id
+    WHERE gr.student_id = :sid AND gs.is_published = 1
+      AND gs.semester = :sem AND gs.academic_year = :yr
+    ORDER BY gs.subject_code ASC
+");
+$approvedGradesStmt->execute([':sid' => $studentId, ':sem' => $gSem, ':yr' => $gYear]);
+$approvedGrades = $approvedGradesStmt->fetchAll();
+
+$stuTotalCredits = 0.0;
+$stuGpaCredits   = 0.0;
+$stuWeightedSum  = 0.0;
+foreach ($approvedGrades as $ag) {
+    $cr = max(0.0, (float)$ag['credits']);
+    $stuTotalCredits += $cr;
+    $gc = trim((string)$ag['grade_code']);
+    if (is_numeric($gc)) {
+        $stuGpaCredits  += $cr;
+        $stuWeightedSum += ((float)$gc * $cr);
+    }
+}
+$stuGpa = $stuGpaCredits > 0 ? round($stuWeightedSum / $stuGpaCredits, 2) : null;
+
+$attSumStmt = $pdo->prepare("
+    SELECT ar.subject_code,
+           COALESCE(sb.subject_name, ar.subject_code) AS subject_name,
+           COUNT(*) AS total_periods,
+           SUM(CASE WHEN ar.status = 'present' THEN 1 ELSE 0 END) AS cnt_present,
+           SUM(CASE WHEN ar.status = 'late' THEN 1 ELSE 0 END) AS cnt_late,
+           SUM(CASE WHEN ar.status = 'leave' THEN 1 ELSE 0 END) AS cnt_leave,
+           SUM(CASE WHEN ar.status = 'absent' THEN 1 ELSE 0 END) AS cnt_absent
+    FROM attendance_records ar
+    LEFT JOIN subjects sb ON sb.subject_code = ar.subject_code
+    WHERE ar.student_id = :sid
+    GROUP BY ar.subject_code
+    ORDER BY ar.subject_code ASC
+");
+$attSumStmt->execute([':sid' => $studentId]);
+$attSummary = $attSumStmt->fetchAll();
+
+$attTotalAll = 0;
+$attAttendAll = 0;
+$attRiskCount = 0;
+foreach ($attSummary as &$asRow) {
+    $tot = (int)$asRow['total_periods'];
+    $att = (int)$asRow['cnt_present'] + (int)$asRow['cnt_late'];
+    $pct = $tot > 0 ? round(($att / $tot) * 100, 1) : 100.0;
+    $asRow['pct']     = $pct;
+    $asRow['is_risk'] = ($tot > 0 && $pct < 80.0);
+    if ($asRow['is_risk']) {
+        $attRiskCount++;
+    }
+    $attTotalAll  += $tot;
+    $attAttendAll += $att;
+}
+unset($asRow);
+$overallAttPct = $attTotalAll > 0 ? round(($attAttendAll / $attTotalAll) * 100, 1) : null;
+
+$recentAttStmt = $pdo->prepare("
+    SELECT ar.*, COALESCE(sb.subject_name, ar.subject_code) AS subject_name
+    FROM attendance_records ar
+    LEFT JOIN subjects sb ON sb.subject_code = ar.subject_code
+    WHERE ar.student_id = :sid
+    ORDER BY ar.attend_date DESC, ar.period_no DESC, ar.id DESC
+    LIMIT 15
+");
+$recentAttStmt->execute([':sid' => $studentId]);
+$recentAttLogs = $recentAttStmt->fetchAll();
+
+// กำหนดโหมดเริ่มต้นอย่างเหมาะสม
+if (isset($_GET['project'])) {
+    $viewMode = 'project';
+} elseif (in_array($reqView, ['news', 'timetable', 'schedule', 'grades', 'project', 'history'], true)) {
+    $viewMode = $reqView;
+} elseif (!empty($studentProjects)) {
+    $viewMode = 'project';
+} elseif (!empty($studentAnnouncements)) {
+    $viewMode = 'news';
+} elseif ($ttCount > 0) {
+    $viewMode = 'timetable';
+} elseif (!empty($studentSchedules)) {
+    $viewMode = 'schedule';
+} elseif (!empty($approvedGrades) || !empty($attSummary)) {
+    $viewMode = 'grades';
+} else {
+    $viewMode = 'news';
+}
 $selectedProjectId = isset($_GET['project']) ? (int)$_GET['project'] : 0;
 if ($selectedProjectId === 0 && !empty($studentProjects)) {
     $selectedProjectId = (int)$studentProjects[0]['id'];
@@ -280,7 +498,7 @@ $showChart    = ($s['portal_show_chart'] ?? '1') === '1';
 $showHistory  = ($s['portal_show_history'] ?? '1') === '1';
 $allowPrint   = ($s['portal_allow_print'] ?? '1') === '1';
 
-render_head('ผลสอบของฉัน', '');
+render_head('ศูนย์บริการนักเรียน', '');
 ?>
 <body>
 <?php render_public_navbar('dashboard'); ?>
@@ -295,13 +513,29 @@ render_head('ผลสอบของฉัน', '');
                 <div class="student-meta">
                     <span><?= svg_icon('id_card', 15) ?> รหัสนักเรียน: <strong><?= e($student['student_id']) ?></strong></span>
                     <span><?= svg_icon('book', 15) ?> ระดับชั้น: <strong><?= e($student['level']) ?><?= $student['room'] !== '' ? '/' . e($student['room']) : '' ?></strong></span>
-                    <span><?= svg_icon('history', 15) ?> โครงการสอบในประวัติ: <strong><?= count($studentProjects) ?> ครั้ง</strong></span>
+                    <?php if ($stuGpa !== null): ?>
+                        <span><?= svg_icon('grade', 15) ?> GPA ล่าสุด (<?= e($gSem) ?>/<?= e($gYear) ?>): <strong><?= number_format($stuGpa, 2) ?></strong></span>
+                    <?php else: ?>
+                        <span><?= svg_icon('history', 15) ?> โครงการสอบในประวัติ: <strong><?= count($studentProjects) ?> ครั้ง</strong></span>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
 
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
-            <?php if ($allowPrint && $selectedProject !== null && $viewMode === 'project'): ?>
+            <?php if ($viewMode === 'timetable'): ?>
+                <a href="timetable_print.php?mode=class&semester=<?= rawurlencode($ttSem) ?>&year=<?= rawurlencode($ttYear) ?>" target="_blank" class="btn btn-accent btn-sm">
+                    <?= svg_icon('print', 16) ?> พิมพ์ตารางเรียน (A4)
+                </a>
+            <?php elseif ($viewMode === 'schedule'): ?>
+                <a href="student_schedule_print.php" target="_blank" class="btn btn-accent btn-sm">
+                    <?= svg_icon('print', 16) ?> พิมพ์ตารางสอบ (A4)
+                </a>
+            <?php elseif ($viewMode === 'grades'): ?>
+                <a href="student_grade_print.php?semester=<?= rawurlencode($gSem) ?>&year=<?= rawurlencode($gYear) ?>" target="_blank" class="btn btn-accent btn-sm">
+                    <?= svg_icon('print', 16) ?> พิมพ์ใบเกรด/เวลาเรียน (A4)
+                </a>
+            <?php elseif ($allowPrint && $selectedProject !== null && $viewMode === 'project'): ?>
                 <?php if ($allEvaluated): ?>
                     <a href="report_print.php?project=<?= $selectedProjectId ?>" target="_blank" class="btn btn-accent btn-sm">
                         <?= svg_icon('print', 16) ?> พิมพ์ใบรายงานผลสอบทางการ (A4)
@@ -314,12 +548,85 @@ render_head('ผลสอบของฉัน', '');
                     </button>
                 <?php endif; ?>
             <?php endif; ?>
+            <a href="guide.php?role=student" target="_blank" class="btn btn-ghost-light btn-sm">
+                <?= svg_icon('book', 15) ?> คู่มือใช้งาน
+            </a>
             <a href="student_logout.php" class="btn btn-ghost-light btn-sm">
                 <?= svg_icon('logout', 16) ?> ออกจากระบบ
             </a>
         </div>
     </div>
 </section>
+
+<style>
+.stu-cat-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+}
+.stu-cat-card {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #FFFFFF;
+    border: 1.5px solid var(--border);
+    color: var(--text);
+    text-decoration: none;
+    transition: all 0.16s ease;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+.stu-cat-card:hover {
+    border-color: var(--primary);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+.stu-cat-card.active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #FFFFFF;
+    box-shadow: 0 6px 16px rgba(27, 59, 111, 0.22);
+}
+.stu-cat-icon {
+    width: 38px; height: 38px; border-radius: 9px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--surface-soft); color: var(--primary);
+}
+.stu-cat-card.active .stu-cat-icon {
+    background: rgba(255, 255, 255, 0.18);
+    color: var(--accent);
+}
+.stu-cat-title { font-weight: 700; font-size: 14px; line-height: 1.25; }
+.stu-cat-sub { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+.stu-cat-card.active .stu-cat-sub { color: rgba(255, 255, 255, 0.82); }
+.stu-news-item {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    background: #FFFFFF;
+    margin-bottom: 12px;
+}
+.stu-news-item.pinned {
+    border-left: 4px solid var(--accent);
+    background: #FFFDF7;
+}
+.stu-tt-wrap { overflow-x: auto; }
+.stu-tt-table { width: 100%; border-collapse: collapse; min-width: 820px; font-size: 13px; }
+.stu-tt-table th, .stu-tt-table td { border: 1px solid var(--border); padding: 8px 6px; text-align: center; vertical-align: middle; }
+.stu-tt-table thead th { background: var(--surface-soft); color: var(--primary); font-weight: 700; }
+.stu-tt-day { background: #F1F5F9; font-weight: 700; color: var(--primary); width: 90px; }
+.stu-tt-today td { background: #FFFBEB; }
+.stu-tt-today .stu-tt-day { background: var(--accent); color: #1A1200; }
+.stu-tt-lunch { background: #FEFCE8; color: #854D0E; font-weight: 700; writing-mode: vertical-rl; width: 34px; }
+@media (max-width: 980px) {
+    .stu-cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 540px) {
+    .stu-cat-grid { grid-template-columns: 1fr; }
+}
+</style>
 
 <main class="section">
     <div class="container">
@@ -331,19 +638,104 @@ render_head('ผลสอบของฉัน', '');
             </p>
         <?php endif; ?>
 
-        <?php if (empty($studentProjects)): ?>
-            <div class="card">
-                <div class="card-body" style="text-align:center; padding:54px 20px;">
-                    <div style="color:var(--text-muted); margin-bottom:12px;"><?= svg_icon('clipboard', 48) ?></div>
-                    <h2 style="color:var(--primary); margin-bottom:8px;">ยังไม่มีผลสอบที่ประกาศสำหรับรหัสนักเรียนนี้</h2>
-                    <p style="color:var(--text-muted); margin:0;">กรุณารอฝ่ายวิชาการนำเข้าและประกาศผลคะแนนสอบ แล้วกลับมาตรวจสอบอีกครั้ง</p>
+        <?php if (!empty($pinnedAnnouncements) && $viewMode !== 'news'): ?>
+            <?php $topPin = $pinnedAnnouncements[0]; ?>
+            <div class="alert alert-warning no-print" style="align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <?= svg_icon('megaphone', 20) ?>
+                    <div>
+                        <span class="badge badge-pass" style="margin-right:6px;">ประกาศปักหมุด</span>
+                        <strong><?= e($topPin['title']) ?></strong>
+                        <span style="font-size:12.5px; color:var(--text-muted);">
+                            — โดย <?= $topPin['author_role'] === 'teacher' ? 'ครู' : 'ฝ่ายวิชาการ' ?> (<?= e($topPin['author_name']) ?>)
+                        </span>
+                    </div>
                 </div>
+                <a href="student_dashboard.php?view=news" class="btn btn-secondary btn-sm">
+                    <?= svg_icon('megaphone', 14) ?> อ่านประกาศทั้งหมด (<?= count($studentAnnouncements) ?>)
+                </a>
             </div>
-        <?php else: ?>
+        <?php endif; ?>
 
-            <!-- แถบเลือกโครงการสอบ / ดูผลย้อนหลัง -->
-            <?php if ($showHistory): ?>
-                <div class="term-switcher no-print">
+        <?php if ($nextExam !== null && $viewMode !== 'schedule'): ?>
+            <div class="alert alert-info no-print" style="align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <?= svg_icon('calendar', 20) ?>
+                    <div>
+                        <strong>กำหนดการสอบที่ใกล้จะมาถึง:</strong>
+                        <?= e($nextExam['subject_code'] !== '' ? ($nextExam['subject_code'] . ' ') : '') ?><?= e($nextExam['subject_name']) ?>
+                        — <?= e(format_thai_date_weekday($nextExam['exam_date'])) ?> เวลา <?= e($nextExam['start_time']) ?>–<?= e($nextExam['end_time']) ?> น.
+                        <?php if ($nextExamDays === 0): ?>
+                            <span class="badge badge-improve" style="margin-left:6px;">สอบวันนี้!</span>
+                        <?php elseif ($nextExamDays === 1): ?>
+                            <span class="badge badge-pass" style="margin-left:6px;">พรุ่งนี้</span>
+                        <?php else: ?>
+                            <span class="badge badge-fair" style="margin-left:6px;">อีก <?= $nextExamDays ?> วัน</span>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <a href="student_dashboard.php?view=schedule" class="btn btn-primary btn-sm">
+                    <?= svg_icon('calendar', 14) ?> ดูปฏิทินและตารางสอบ
+                </a>
+            </div>
+        <?php endif; ?>
+
+        <!-- ===================== แถบหมวดหมู่หลัก 5 หมวดของนักเรียน ===================== -->
+        <?php $isScoreCategory = ($viewMode === 'project' || $viewMode === 'history'); ?>
+        <nav class="stu-cat-grid no-print" aria-label="หมวดหมู่บริการนักเรียน">
+            <a href="student_dashboard.php?view=news" class="stu-cat-card <?= $viewMode === 'news' ? 'active' : '' ?>">
+                <div class="stu-cat-icon"><?= svg_icon('megaphone', 20) ?></div>
+                <div>
+                    <div class="stu-cat-title">1. ข่าวประกาศ</div>
+                    <div class="stu-cat-sub"><?= count($studentAnnouncements) ?> ประกาศจากวิชาการ/ครู</div>
+                </div>
+            </a>
+
+            <a href="student_dashboard.php?view=timetable" class="stu-cat-card <?= $viewMode === 'timetable' ? 'active' : '' ?>">
+                <div class="stu-cat-icon"><?= svg_icon('timetable', 20) ?></div>
+                <div>
+                    <div class="stu-cat-title">2. ตารางเรียน จ.–ศ.</div>
+                    <div class="stu-cat-sub"><?= $ttCount > 0 ? $ttCount . ' คาบ/สัปดาห์ · ' . e($ttSem) . '/' . e($ttYear) : 'ชั้น ' . e($studentLvl) . ($studentRoom !== '' ? '/' . e($studentRoom) : '') ?></div>
+                </div>
+            </a>
+
+            <a href="student_dashboard.php?view=schedule" class="stu-cat-card <?= $viewMode === 'schedule' ? 'active' : '' ?>">
+                <div class="stu-cat-icon"><?= svg_icon('calendar', 20) ?></div>
+                <div>
+                    <div class="stu-cat-title">3. ปฏิทิน &amp; ตารางสอบ</div>
+                    <div class="stu-cat-sub"><?= !empty($studentSchedules) ? count($studentSchedules) . ' วิชาในกำหนดการ' : 'ปฏิทินรายเดือน' ?></div>
+                </div>
+            </a>
+
+            <a href="student_dashboard.php?view=grades" class="stu-cat-card <?= $viewMode === 'grades' ? 'active' : '' ?>">
+                <div class="stu-cat-icon"><?= svg_icon('grade', 20) ?></div>
+                <div>
+                    <div class="stu-cat-title">4. เวลาเรียน &amp; เกรด ปพ.5</div>
+                    <div class="stu-cat-sub">
+                        <?php if ($stuGpa !== null): ?>
+                            GPA <?= number_format($stuGpa, 2) ?> · <?= count($approvedGrades) ?> วิชา
+                        <?php elseif ($overallAttPct !== null): ?>
+                            เข้าเรียน <?= number_format($overallAttPct, 1) ?>%
+                        <?php else: ?>
+                            สรุปเวลาเรียนและเกรด
+                        <?php endif; ?>
+                    </div>
+                </div>
+            </a>
+
+            <a href="student_dashboard.php?view=project" class="stu-cat-card <?= $isScoreCategory ? 'active' : '' ?>">
+                <div class="stu-cat-icon"><?= svg_icon('clipboard', 20) ?></div>
+                <div>
+                    <div class="stu-cat-title">5. ผลคะแนนสอบ &amp; ประวัติ</div>
+                    <div class="stu-cat-sub"><?= count($studentProjects) ?> โครงการสอบที่ประกาศ</div>
+                </div>
+            </a>
+        </nav>
+
+        <?php if ($isScoreCategory && !empty($studentProjects)): ?>
+            <!-- เมนูหมวดย่อย: เลือกโครงการสอบ / ภาพรวมประวัติย้อนหลัง -->
+            <div class="term-switcher no-print" style="margin-top:-6px;">
+                <?php if ($showHistory): ?>
                     <?php foreach ($studentProjects as $p): ?>
                         <?php $isActive = ($viewMode === 'project' && (int)$p['id'] === $selectedProjectId); ?>
                         <a href="student_dashboard.php?project=<?= (int)$p['id'] ?>" class="term-pill <?= $isActive ? 'active' : '' ?>">
@@ -358,8 +750,569 @@ render_head('ผลสอบของฉัน', '');
                             <span>ภาพรวมประวัติย้อนหลังทั้งหมด (<?= count($studentProjects) ?> ครั้ง)</span>
                         </a>
                     <?php endif; ?>
+                <?php else: ?>
+                    <a href="student_dashboard.php?project=<?= $selectedProjectId ?>" class="term-pill <?= $viewMode === 'project' ? 'active' : '' ?>">
+                        <?= svg_icon('clipboard', 15) ?>
+                        <span>ผลสอบล่าสุด</span>
+                    </a>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
+
+        <?php if ($viewMode === 'news'): ?>
+            <!-- ===================== หมวด 1: ข่าวประกาศจากฝ่ายวิชาการและครูผู้สอน ===================== -->
+            <?php
+            $filteredNews = array_values(array_filter($studentAnnouncements, function ($a) use ($annSrcFilter) {
+                if ($annSrcFilter === 'admin') return (string)$a['author_role'] === 'admin';
+                if ($annSrcFilter === 'teacher') return (string)$a['author_role'] === 'teacher';
+                return true;
+            }));
+            $adminNewsCnt   = count(array_filter($studentAnnouncements, function ($a) { return (string)$a['author_role'] === 'admin'; }));
+            $teacherNewsCnt = count(array_filter($studentAnnouncements, function ($a) { return (string)$a['author_role'] === 'teacher'; }));
+            ?>
+            <div class="card">
+                <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+                    <h2><?= svg_icon('megaphone', 19) ?> ข่าวประกาศและแจ้งเตือนสำหรับชั้น <?= e($studentLvl) ?><?= $studentRoom !== '' ? '/' . e($studentRoom) : '' ?></h2>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <a href="student_dashboard.php?view=news&src=all" class="btn <?= $annSrcFilter === 'all' ? 'btn-primary' : 'btn-secondary' ?> btn-sm">ทั้งหมด (<?= count($studentAnnouncements) ?>)</a>
+                        <a href="student_dashboard.php?view=news&src=admin" class="btn <?= $annSrcFilter === 'admin' ? 'btn-primary' : 'btn-secondary' ?> btn-sm">ฝ่ายวิชาการ (<?= $adminNewsCnt ?>)</a>
+                        <a href="student_dashboard.php?view=news&src=teacher" class="btn <?= $annSrcFilter === 'teacher' ? 'btn-primary' : 'btn-secondary' ?> btn-sm">ครูผู้สอน (<?= $teacherNewsCnt ?>)</a>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <?php if (empty($filteredNews)): ?>
+                        <div style="text-align:center; padding:42px 16px; color:var(--text-muted);">
+                            <div style="margin-bottom:10px;"><?= svg_icon('megaphone', 42) ?></div>
+                            <div>ยังไม่มีข่าวประกาศในหมวดนี้สำหรับชั้น <strong><?= e($studentLvl) ?><?= $studentRoom !== '' ? '/' . e($studentRoom) : '' ?></strong></div>
+                        </div>
+                    <?php else: ?>
+                        <?php foreach ($filteredNews as $an): ?>
+                            <?php $isPin = (int)$an['is_pinned'] === 1; ?>
+                            <article class="stu-news-item <?= $isPin ? 'pinned' : '' ?>">
+                                <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                                    <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+                                        <?php if ($isPin): ?>
+                                            <span class="badge badge-pass">ปักหมุด</span>
+                                        <?php endif; ?>
+                                        <span class="badge <?= $an['author_role'] === 'teacher' ? 'badge-fair' : 'badge-published' ?>">
+                                            <?= $an['author_role'] === 'teacher' ? 'ประกาศจากครูผู้สอน' : 'ประกาศจากฝ่ายวิชาการ' ?>
+                                        </span>
+                                        <?php if ($an['target_level'] !== ''): ?>
+                                            <span class="badge badge-draft">เฉพาะ <?= e($an['target_level']) ?><?= $an['target_room'] !== '' ? '/' . e($an['target_room']) : '' ?></span>
+                                        <?php else: ?>
+                                            <span class="badge badge-draft">ทุกระดับชั้น</span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <span style="font-size:12.5px; color:var(--text-muted);"><?= e(format_thai_datetime($an['created_at'])) ?></span>
+                                </div>
+                                <h3 style="margin:0 0 8px; font-size:16.5px; color:var(--primary);"><?= e($an['title']) ?></h3>
+                                <div style="font-size:14.5px; line-height:1.65; color:var(--text); white-space:pre-line;"><?= e($an['content']) ?></div>
+                                <div style="margin-top:10px; padding-top:8px; border-top:1px dashed var(--border); font-size:12.5px; color:var(--text-muted);">
+                                    ผู้ประกาศ: <strong><?= e($an['author_name'] ?: ($an['author_role'] === 'teacher' ? 'ครูผู้สอน' : 'ฝ่ายวิชาการ')) ?></strong>
+                                </div>
+                            </article>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </div>
+            </div>
+
+        <?php elseif ($viewMode === 'timetable'): ?>
+            <!-- ===================== หมวด 2: ตารางเรียนประจำสัปดาห์ (จ.-ศ.) ===================== -->
+            <?php $todayDow = (int)date('N'); ?>
+            <div class="card">
+                <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+                    <h2>
+                        <?= svg_icon('timetable', 19) ?>
+                        ตารางเรียนประจำสัปดาห์ ชั้น <?= e($studentLvl) ?><?= $studentRoom !== '' ? ' ห้อง ' . e($studentRoom) : '' ?>
+                        (ภาคเรียนที่ <?= e($ttSem) ?>/<?= e($ttYear) ?>)
+                    </h2>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                        <?php if (count($ttTerms) > 1): ?>
+                            <form method="get" action="student_dashboard.php" style="display:inline-flex; gap:6px; align-items:center;">
+                                <input type="hidden" name="view" value="timetable">
+                                <select onchange="var p=this.value.split('|'); location.href='<?= e(portal_url('student_dashboard.php')) ?>?view=timetable&tt_sem='+encodeURIComponent(p[0])+'&tt_year='+encodeURIComponent(p[1]);" class="form-control" style="padding:5px 10px; font-size:13px; width:auto;">
+                                    <?php foreach ($ttTerms as $tm): ?>
+                                        <?php $val = $tm['semester'] . '|' . $tm['academic_year']; ?>
+                                        <option value="<?= e($val) ?>" <?= ($tm['semester'] === $ttSem && $tm['academic_year'] === $ttYear) ? 'selected' : '' ?>>
+                                            ภาคเรียนที่ <?= e($tm['semester']) ?>/<?= e($tm['academic_year']) ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </form>
+                        <?php endif; ?>
+                        <a href="timetable_print.php?mode=class&semester=<?= rawurlencode($ttSem) ?>&year=<?= rawurlencode($ttYear) ?>" target="_blank" class="btn btn-primary btn-sm">
+                            <?= svg_icon('print', 14) ?> พิมพ์ตารางเรียน (A4 แนวนอน)
+                        </a>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <?php if ($ttCount === 0): ?>
+                        <div style="text-align:center; padding:42px 16px; color:var(--text-muted);">
+                            <div style="margin-bottom:10px;"><?= svg_icon('timetable', 42) ?></div>
+                            <div>ฝ่ายวิชาการยังไม่ได้จัดตารางเรียนสำหรับชั้น <strong><?= e($studentLvl) ?><?= $studentRoom !== '' ? '/' . e($studentRoom) : '' ?></strong> ในภาคเรียนที่ <?= e($ttSem) ?>/<?= e($ttYear) ?></div>
+                        </div>
+                    <?php else: ?>
+                        <div class="stu-tt-wrap">
+                            <table class="stu-tt-table">
+                                <thead>
+                                    <tr>
+                                        <th>วัน / คาบ</th>
+                                        <?php foreach ($schoolPeriods as $p => $pt): ?>
+                                            <th>
+                                                <div>คาบที่ <?= $p ?></div>
+                                                <div style="font-size:11px; font-weight:500; color:var(--text-muted);"><?= e($pt[0]) ?>–<?= e($pt[1]) ?></div>
+                                            </th>
+                                            <?php if ($ttLunchAfter > 0 && $p === $ttLunchAfter): ?>
+                                                <th style="background:#FEFCE8; color:#854D0E; width:34px;">พัก</th>
+                                            <?php endif; ?>
+                                        <?php endforeach; ?>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php for ($dow = 1; $dow <= 5; $dow++): ?>
+                                        <tr class="<?= $dow === $todayDow ? 'stu-tt-today' : '' ?>">
+                                            <td class="stu-tt-day">
+                                                <?= e(thai_weekday_short($dow)) ?>
+                                                <?php if ($dow === $todayDow): ?>
+                                                    <div style="font-size:10.5px; font-weight:700;">(วันนี้)</div>
+                                                <?php endif; ?>
+                                            </td>
+                                            <?php foreach ($schoolPeriods as $p => $pt): ?>
+                                                <?php $sl = $ttGrid[$dow][$p] ?? null; ?>
+                                                <td>
+                                                    <?php if ($sl): ?>
+                                                        <div style="font-weight:700; color:var(--primary);"><?= e($sl['subject_code'] ?: $sl['subject_name']) ?></div>
+                                                        <?php if ($sl['subject_code'] !== ''): ?>
+                                                            <div style="font-size:12px; color:var(--text);"><?= e($sl['subject_name']) ?></div>
+                                                        <?php endif; ?>
+                                                        <?php if ($sl['teacher_name'] !== ''): ?>
+                                                            <div style="font-size:11px; color:var(--text-muted);"><?= e($sl['teacher_name']) ?></div>
+                                                        <?php endif; ?>
+                                                        <?php if ($sl['classroom'] !== ''): ?>
+                                                            <div style="font-size:11px; color:var(--accent-dark, #854D0E); font-weight:600;">ห้อง <?= e($sl['classroom']) ?></div>
+                                                        <?php endif; ?>
+                                                    <?php else: ?>
+                                                        <span style="color:#CBD5E1;">—</span>
+                                                    <?php endif; ?>
+                                                </td>
+                                                <?php if ($ttLunchAfter > 0 && $p === $ttLunchAfter && $dow === 1): ?>
+                                                    <td rowspan="5" class="stu-tt-lunch"><?= e($ttLunchText) ?></td>
+                                                <?php endif; ?>
+                                            <?php endforeach; ?>
+                                        </tr>
+                                    <?php endfor; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            </div>
+
+        <?php elseif ($viewMode === 'grades'): ?>
+            <!-- ===================== หมวด 4: เวลาเรียนและผลการเรียน (เกรด ปพ.5) ===================== -->
+            <div class="stats-grid" style="margin-bottom:20px;">
+                <div class="stat-card">
+                    <div class="stat-icon"><?= svg_icon('grade', 24) ?></div>
+                    <div>
+                        <div class="stat-value"><?= $stuGpa !== null ? number_format($stuGpa, 2) : '-' ?></div>
+                        <div class="stat-label">เกรดเฉลี่ย (GPA) เทอม <?= e($gSem) ?>/<?= e($gYear) ?></div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon blue"><?= svg_icon('book', 24) ?></div>
+                    <div>
+                        <div class="stat-value"><?= count($approvedGrades) ?> วิชา</div>
+                        <div class="stat-label">หน่วยกิตรวม <?= rtrim(rtrim(number_format($stuTotalCredits, 1), '0'), '.') ?> หน่วยกิต</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon green"><?= svg_icon('check_circle', 24) ?></div>
+                    <div>
+                        <div class="stat-value"><?= $overallAttPct !== null ? number_format($overallAttPct, 1) . '%' : '-' ?></div>
+                        <div class="stat-label">ร้อยละการเข้าเรียนรวม (<?= $attTotalAll ?> คาบ)</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon gold"><?= svg_icon('shield', 24) ?></div>
+                    <div>
+                        <div class="stat-value" style="<?= $attRiskCount > 0 ? 'color:#B91C1C;' : '' ?>">
+                            <?= $attRiskCount > 0 ? $attRiskCount . ' วิชา' : 'ปกติ' ?>
+                        </div>
+                        <div class="stat-label"><?= $attRiskCount > 0 ? 'รายวิชาเสี่ยง มส. (<80%)' : 'สิทธิ์เข้าสอบทุกวิชาปกติ' ?></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ตารางผลการเรียน/เกรดประจำภาคเรียน (เฉพาะวิชาที่ฝ่ายวิชาการอนุมัติประกาศ) -->
+            <div class="card" style="margin-bottom:20px;">
+                <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+                    <h2><?= svg_icon('grade', 19) ?> ผลการเรียนและระดับเกรดประจำภาคเรียนที่ <?= e($gSem) ?>/<?= e($gYear) ?></h2>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                        <?php if (count($gradeTerms) > 1): ?>
+                            <select onchange="var p=this.value.split('|'); location.href='<?= e(portal_url('student_dashboard.php')) ?>?view=grades&g_sem='+encodeURIComponent(p[0])+'&g_year='+encodeURIComponent(p[1]);" class="form-control" style="padding:5px 10px; font-size:13px; width:auto;">
+                                <?php foreach ($gradeTerms as $gt): ?>
+                                    <?php $val = $gt['semester'] . '|' . $gt['academic_year']; ?>
+                                    <option value="<?= e($val) ?>" <?= ($gt['semester'] === $gSem && $gt['academic_year'] === $gYear) ? 'selected' : '' ?>>
+                                        ภาคเรียนที่ <?= e($gt['semester']) ?>/<?= e($gt['academic_year']) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        <?php endif; ?>
+                        <a href="student_grade_print.php?semester=<?= rawurlencode($gSem) ?>&year=<?= rawurlencode($gYear) ?>" target="_blank" class="btn btn-primary btn-sm">
+                            <?= svg_icon('print', 14) ?> พิมพ์ใบเกรดและเวลาเรียน (A4)
+                        </a>
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th style="width:100px;">รหัสวิชา</th>
+                                <th>ชื่อรายวิชา / ครูผู้สอน</th>
+                                <th class="text-center" style="width:75px;">หน่วยกิต</th>
+                                <th class="text-center">คะแนนเก็บ</th>
+                                <th class="text-center">กลางภาค</th>
+                                <th class="text-center">ปลายภาค</th>
+                                <th class="text-center">รวม (100)</th>
+                                <th class="text-center" style="width:90px;">เกรด</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if (empty($approvedGrades)): ?>
+                                <tr>
+                                    <td colspan="8" class="text-center" style="padding:36px 16px; color:var(--text-muted);">
+                                        ยังไม่มีรายวิชาที่ฝ่ายวิชาการอนุมัติประกาศเกรดในภาคเรียนที่ <?= e($gSem) ?>/<?= e($gYear) ?>
+                                    </td>
+                                </tr>
+                            <?php else: ?>
+                                <?php foreach ($approvedGrades as $ag): ?>
+                                    <?php
+                                    $cSum = (float)$ag['s_collect1'] + (float)$ag['s_collect2'];
+                                    $cMax = (float)$ag['w_collect1'] + (float)$ag['w_collect2'];
+                                    $gCls = thai_grade_badge_class((string)$ag['grade_code']);
+                                    ?>
+                                    <tr>
+                                        <td><strong><?= e($ag['subject_code']) ?></strong></td>
+                                        <td>
+                                            <strong><?= e($ag['subject_name']) ?></strong>
+                                            <?php if (!empty($ag['teacher_name'])): ?>
+                                                <div style="font-size:12px; color:var(--text-muted);">ครูผู้สอน: <?= e($ag['teacher_name']) ?></div>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="text-center"><?= rtrim(rtrim(number_format((float)$ag['credits'], 1), '0'), '.') ?></td>
+                                        <td class="text-center"><?= format_score_num($cSum) ?> <span style="font-size:11.5px; color:var(--text-muted);">/<?= format_score_num($cMax) ?></span></td>
+                                        <td class="text-center"><?= format_score_num((float)$ag['s_midterm']) ?> <span style="font-size:11.5px; color:var(--text-muted);">/<?= format_score_num((float)$ag['w_midterm']) ?></span></td>
+                                        <td class="text-center"><?= format_score_num((float)$ag['s_final']) ?> <span style="font-size:11.5px; color:var(--text-muted);">/<?= format_score_num((float)$ag['w_final']) ?></span></td>
+                                        <td class="text-center"><strong style="font-size:15px; color:var(--primary);"><?= format_score_num((float)$ag['total_score']) ?></strong></td>
+                                        <td class="text-center"><span class="badge <?= e($gCls) ?>" style="font-size:13.5px; min-width:44px;"><?= e($ag['grade_code']) ?></span></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- สรุปสถิติเวลาเรียนรายวิชา (เช็คชื่อ) -->
+            <div class="card" style="margin-bottom:20px;">
+                <div class="card-header">
+                    <h2><?= svg_icon('list', 19) ?> สรุปสถิติเวลาเรียนและสิทธิ์เข้าสอบรายวิชา (เกณฑ์ไม่น้อยกว่าร้อยละ 80)</h2>
+                </div>
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th style="width:105px;">รหัสวิชา</th>
+                                <th>ชื่อรายวิชา</th>
+                                <th class="text-center">รวมคาบ</th>
+                                <th class="text-center">มา</th>
+                                <th class="text-center">สาย</th>
+                                <th class="text-center">ลา</th>
+                                <th class="text-center">ขาด</th>
+                                <th style="width:170px;">ร้อยละเวลาเรียน</th>
+                                <th class="text-center">สิทธิ์เข้าสอบ</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if (empty($attSummary)): ?>
+                                <tr>
+                                    <td colspan="9" class="text-center" style="padding:32px 16px; color:var(--text-muted);">
+                                        ยังไม่มีบันทึกการเช็คชื่อเข้าเรียนในระบบ
+                                    </td>
+                                </tr>
+                            <?php else: ?>
+                                <?php foreach ($attSummary as $at): ?>
+                                    <tr>
+                                        <td><strong><?= e($at['subject_code']) ?></strong></td>
+                                        <td><?= e($at['subject_name']) ?></td>
+                                        <td class="text-center"><strong><?= (int)$at['total_periods'] ?></strong></td>
+                                        <td class="text-center" style="color:#15803D; font-weight:600;"><?= (int)$at['cnt_present'] ?></td>
+                                        <td class="text-center" style="color:#B45309; font-weight:600;"><?= (int)$at['cnt_late'] ?></td>
+                                        <td class="text-center" style="color:#1D4ED8; font-weight:600;"><?= (int)$at['cnt_leave'] ?></td>
+                                        <td class="text-center" style="color:#B91C1C; font-weight:700;"><?= (int)$at['cnt_absent'] ?></td>
+                                        <td>
+                                            <div style="display:flex; align-items:center; gap:8px;">
+                                                <div class="progress-track">
+                                                    <div class="progress-fill <?= $at['is_risk'] ? 'bar-improve' : 'bar-excellent' ?>" style="width:<?= min(100, $at['pct']) ?>%;"></div>
+                                                </div>
+                                                <strong><?= number_format($at['pct'], 1) ?>%</strong>
+                                            </div>
+                                        </td>
+                                        <td class="text-center">
+                                            <?php if ($at['is_risk']): ?>
+                                                <span class="badge badge-improve">เสี่ยง มส. (&lt;80%)</span>
+                                            <?php else: ?>
+                                                <span class="badge badge-excellent">มีสิทธิ์สอบ</span>
+                                            <?php endif; ?>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <?php if (!empty($recentAttLogs)): ?>
+                <div class="card">
+                    <div class="card-header">
+                        <h2><?= svg_icon('history', 19) ?> ประวัติการเช็คชื่อล่าสุด (15 รายการ)</h2>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th style="width:190px;">วันที่</th>
+                                    <th class="text-center" style="width:75px;">คาบ</th>
+                                    <th>รายวิชา</th>
+                                    <th class="text-center" style="width:110px;">สถานะ</th>
+                                    <th>หมายเหตุ</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php
+                                $stMap = [
+                                    'present' => ['มาเรียน', 'badge-excellent'],
+                                    'late'    => ['มาสาย', 'badge-pass'],
+                                    'leave'   => ['ลา', 'badge-fair'],
+                                    'absent'  => ['ขาดเรียน', 'badge-improve'],
+                                ];
+                                ?>
+                                <?php foreach ($recentAttLogs as $lg): ?>
+                                    <?php $stInfo = $stMap[(string)$lg['status']] ?? ['ไม่ระบุ', 'badge-draft']; ?>
+                                    <tr>
+                                        <td><?= e(format_thai_date_weekday($lg['attend_date'])) ?></td>
+                                        <td class="text-center">คาบ <?= (int)$lg['period_no'] ?></td>
+                                        <td><strong><?= e($lg['subject_code']) ?></strong> <?= e($lg['subject_name']) ?></td>
+                                        <td class="text-center"><span class="badge <?= e($stInfo[1]) ?>"><?= e($stInfo[0]) ?></span></td>
+                                        <td style="font-size:13px; color:var(--text-muted);"><?= e($lg['note'] ?: '-') ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             <?php endif; ?>
+
+        <?php elseif ($viewMode === 'schedule'): ?>
+            <?php
+            $calYear  = (int)substr($calYm, 0, 4);
+            $calMonth = (int)substr($calYm, 5, 2);
+            $firstTs  = mktime(0, 0, 0, $calMonth, 1, $calYear);
+            $daysInM  = (int)date('t', $firstTs);
+            $startDow = (int)date('w', $firstTs); // 0=Sun .. 6=Sat
+            $prevYm   = date('Y-m', strtotime('-1 month', $firstTs));
+            $nextYm   = date('Y-m', strtotime('+1 month', $firstTs));
+            $thaiYear = $calYear + 543;
+            ?>
+            <style>
+            .cal-grid {
+                display: grid;
+                grid-template-columns: repeat(7, 1fr);
+                border-top: 1px solid var(--border);
+                border-left: 1px solid var(--border);
+            }
+            .cal-dow {
+                background: #F1F5F9;
+                padding: 8px 4px;
+                text-align: center;
+                font-weight: 700;
+                font-size: 13px;
+                color: var(--primary);
+                border-right: 1px solid var(--border);
+                border-bottom: 1px solid var(--border);
+            }
+            .cal-dow.sun { color: #B91C1C; background: #FEF2F2; }
+            .cal-dow.sat { color: #1D4ED8; background: #EFF6FF; }
+            .cal-cell {
+                min-height: 92px;
+                padding: 6px;
+                background: #FFFFFF;
+                border-right: 1px solid var(--border);
+                border-bottom: 1px solid var(--border);
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+            }
+            .cal-cell.empty { background: #F8FAFC; }
+            .cal-cell.today { background: #FFFBEB; box-shadow: inset 0 0 0 2px var(--accent); }
+            .cal-cell.has-exam { background: #F0F7FF; }
+            .cal-day-num {
+                display: inline-flex; align-items: center; justify-content: center;
+                width: 24px; height: 24px; border-radius: 50%;
+                font-size: 13px; font-weight: 700; color: var(--text);
+            }
+            .cal-cell.today .cal-day-num { background: var(--accent); color: #1A1200; }
+            .cal-cell.has-exam .cal-day-num { background: var(--primary); color: #FFFFFF; }
+            .cal-event-chip {
+                display: block;
+                padding: 3px 6px;
+                border-radius: 4px;
+                background: var(--primary);
+                color: #FFFFFF;
+                font-size: 11.5px;
+                line-height: 1.3;
+                text-decoration: none;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .cal-event-chip:hover { opacity: 0.9; color: #FFE79A; }
+            @media (max-width: 760px) {
+                .cal-cell { min-height: 64px; padding: 4px; }
+                .cal-event-chip { font-size: 10px; padding: 2px 4px; }
+            }
+            </style>
+
+            <!-- ปฏิทินการสอบรายเดือนภาษาไทย พ.ศ. -->
+            <div class="card" style="margin-bottom:22px;">
+                <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+                    <h2><?= svg_icon('calendar', 19) ?> ปฏิทินการสอบประจำเดือน <?= e(thai_month_name($calMonth)) ?> พ.ศ. <?= $thaiYear ?></h2>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                        <a href="student_dashboard.php?view=schedule&ym=<?= e($prevYm) ?>" class="btn btn-secondary btn-sm">&laquo; เดือนก่อน</a>
+                        <a href="student_dashboard.php?view=schedule&ym=<?= e(date('Y-m')) ?>" class="btn btn-secondary btn-sm">เดือนนี้</a>
+                        <a href="student_dashboard.php?view=schedule&ym=<?= e($nextYm) ?>" class="btn btn-secondary btn-sm">เดือนถัดไป &raquo;</a>
+                        <a href="student_schedule_print.php" target="_blank" class="btn btn-primary btn-sm">
+                            <?= svg_icon('print', 14) ?> พิมพ์ตารางสอบส่วนตัว (A4)
+                        </a>
+                    </div>
+                </div>
+                <div class="card-body" style="padding:0;">
+                    <div class="cal-grid">
+                        <div class="cal-dow sun">อา.</div>
+                        <div class="cal-dow">จ.</div>
+                        <div class="cal-dow">อ.</div>
+                        <div class="cal-dow">พ.</div>
+                        <div class="cal-dow">พฤ.</div>
+                        <div class="cal-dow">ศ.</div>
+                        <div class="cal-dow sat">ส.</div>
+
+                        <?php for ($pad = 0; $pad < $startDow; $pad++): ?>
+                            <div class="cal-cell empty"></div>
+                        <?php endfor; ?>
+
+                        <?php for ($day = 1; $day <= $daysInM; $day++): ?>
+                            <?php
+                            $ymd      = sprintf('%04d-%02d-%02d', $calYear, $calMonth, $day);
+                            $dayExams = $schedulesByDate[$ymd] ?? [];
+                            $isToday  = ($ymd === $todayYmd);
+                            $cls      = 'cal-cell' . ($isToday ? ' today' : '') . (!empty($dayExams) ? ' has-exam' : '');
+                            ?>
+                            <div class="<?= $cls ?>">
+                                <div style="display:flex; justify-content:space-between; align-items:center;">
+                                    <span class="cal-day-num"><?= $day ?></span>
+                                    <?php if (!empty($dayExams)): ?>
+                                        <span style="font-size:10.5px; font-weight:700; color:var(--primary);"><?= count($dayExams) ?> วิชา</span>
+                                    <?php endif; ?>
+                                </div>
+                                <?php foreach ($dayExams as $ex): ?>
+                                    <a href="#sched-<?= e($ymd) ?>" class="cal-event-chip" title="<?= e($ex['start_time'] . '-' . $ex['end_time'] . ' ' . $ex['subject_name']) ?>">
+                                        <?= e($ex['start_time']) ?> <?= e($ex['subject_name']) ?>
+                                    </a>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endfor; ?>
+
+                        <?php
+                        $rem = (7 - (($startDow + $daysInM) % 7)) % 7;
+                        for ($padEnd = 0; $padEnd < $rem; $padEnd++):
+                        ?>
+                            <div class="cal-cell empty"></div>
+                        <?php endfor; ?>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ตารางกำหนดการสอบทั้งหมดของนักเรียน -->
+            <div class="card">
+                <div class="card-header">
+                    <h2><?= svg_icon('list', 19) ?> ตารางกำหนดการสอบทั้งหมด (ชั้น <?= e($student['level']) ?><?= $student['room'] !== '' ? '/' . e($student['room']) : '' ?>)</h2>
+                    <a href="student_schedule_print.php" target="_blank" class="btn btn-secondary btn-sm">
+                        <?= svg_icon('print', 14) ?> พิมพ์ตารางสอบ A4
+                    </a>
+                </div>
+                <div class="card-body" style="padding:16px 18px;">
+                    <?php if (empty($schedulesByDate)): ?>
+                        <div style="text-align:center; padding:38px 16px; color:var(--text-muted);">
+                            <div style="margin-bottom:10px;"><?= svg_icon('calendar', 42) ?></div>
+                            <div>ฝ่ายวิชาการยังไม่ได้ประกาศตารางสอบสำหรับระดับชั้น <strong><?= e($student['level']) ?></strong></div>
+                        </div>
+                    <?php else: ?>
+                        <?php foreach ($schedulesByDate as $ymd => $dayList): ?>
+                            <?php
+                            $diffDays = (int)floor((strtotime($ymd) - strtotime($todayYmd)) / 86400);
+                            if ($diffDays === 0) { $dBadge = '<span class="badge badge-improve">สอบวันนี้!</span>'; }
+                            elseif ($diffDays === 1) { $dBadge = '<span class="badge badge-pass">พรุ่งนี้</span>'; }
+                            elseif ($diffDays > 1) { $dBadge = '<span class="badge badge-fair">อีก ' . $diffDays . ' วัน</span>'; }
+                            else { $dBadge = '<span class="badge badge-draft">ผ่านไปแล้ว</span>'; }
+                            ?>
+                            <div id="sched-<?= e($ymd) ?>" style="margin-bottom:18px;">
+                                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; background:var(--surface-soft); border:1px solid var(--border); border-bottom:none; padding:9px 14px; border-radius:8px 8px 0 0;">
+                                    <strong style="color:var(--primary); font-size:15px;"><?= svg_icon('calendar', 15) ?> <?= e(format_thai_date_weekday($ymd)) ?></strong>
+                                    <?= $dBadge ?>
+                                </div>
+                                <div class="table-responsive" style="border:1px solid var(--border); border-radius:0 0 8px 8px;">
+                                    <table class="data-table" style="margin:0;">
+                                        <thead>
+                                            <tr>
+                                                <th style="width:130px;">เวลาสอบ</th>
+                                                <th style="width:110px;">รหัสวิชา</th>
+                                                <th>ชื่อรายวิชา</th>
+                                                <th style="width:160px;">ห้องสอบ</th>
+                                                <th style="width:180px;">หมายเหตุ</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php foreach ($dayList as $it): ?>
+                                                <tr>
+                                                    <td><strong><?= e($it['start_time']) ?> – <?= e($it['end_time']) ?> น.</strong></td>
+                                                    <td><strong><?= e($it['subject_code'] ?: '-') ?></strong></td>
+                                                    <td>
+                                                        <strong><?= e($it['subject_name']) ?></strong>
+                                                        <div style="font-size:12px; color:var(--text-muted);"><?= e($it['project_name']) ?> (<?= e($it['semester']) ?>/<?= e($it['academic_year']) ?>)</div>
+                                                    </td>
+                                                    <td><?= e($it['exam_room'] ?: '-') ?></td>
+                                                    <td style="font-size:13px; color:var(--text-muted);"><?= e($it['note'] ?: '-') ?></td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </div>
+            </div>
+
+        <?php elseif (empty($studentProjects)): ?>
+            <div class="card">
+                <div class="card-body" style="text-align:center; padding:54px 20px;">
+                    <div style="color:var(--text-muted); margin-bottom:12px;"><?= svg_icon('clipboard', 48) ?></div>
+                    <h2 style="color:var(--primary); margin-bottom:8px;">ยังไม่มีผลสอบที่ประกาศสำหรับรหัสนักเรียนนี้</h2>
+                    <p style="color:var(--text-muted); margin:0;">กรุณารอฝ่ายวิชาการประกาศผลคะแนนสอบ แล้วกลับมาตรวจสอบอีกครั้ง (สามารถเลือกดู <strong>ข่าวประกาศ / ตารางเรียน / ปฏิทินสอบ / เวลาเรียนและเกรด</strong> จากหมวดหมู่ด้านบนได้ทันที)</p>
+                </div>
+            </div>
+        <?php else: ?>
 
             <?php if ($viewMode === 'history'): ?>
                 <!-- ===================== โหมดดูประวัติย้อนหลังทุกภาคเรียน ===================== -->

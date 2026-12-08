@@ -6,6 +6,84 @@
 
 declare(strict_types=1);
 
+/* ==========================================================================
+   Brute-Force & URL-Scan Rate Limiter (SQLite-backed)
+   ========================================================================== */
+
+function rate_limit_key_hash(string $scope, string $identifier): string
+{
+    return hash('sha256', 'ST_RL|' . $scope . '|' . strtolower(trim($identifier)));
+}
+
+function rate_limit_check(string $scope, string $identifier, int $maxAttempts = 5, int $windowSec = 600, int $lockSec = 600): array
+{
+    $now  = time();
+    $hash = rate_limit_key_hash($scope, $identifier);
+    $stmt = db()->prepare('SELECT attempts, first_at, locked_until FROM security_rate_limits WHERE scope = :s AND key_hash = :k LIMIT 1');
+    $stmt->execute([':s' => $scope, ':k' => $hash]);
+    $row = $stmt->fetch();
+
+    if ($row && (int)$row['locked_until'] > $now) {
+        $wait = (int)$row['locked_until'] - $now;
+        return ['allowed' => false, 'retry_after' => $wait];
+    }
+    return ['allowed' => true, 'retry_after' => 0];
+}
+
+function rate_limit_hit(string $scope, string $identifier, int $maxAttempts = 5, int $windowSec = 600, int $lockSec = 600): array
+{
+    $now  = time();
+    $pdo  = db();
+    $hash = rate_limit_key_hash($scope, $identifier);
+
+    // Periodic lazy cleanup (~2% chance) to keep table compact
+    if (mt_rand(1, 50) === 1) {
+        $pdo->prepare('DELETE FROM security_rate_limits WHERE locked_until < :n AND first_at < :old')
+            ->execute([':n' => $now, ':old' => $now - 3600]);
+    }
+
+    $stmt = $pdo->prepare('SELECT attempts, first_at, locked_until FROM security_rate_limits WHERE scope = :s AND key_hash = :k LIMIT 1');
+    $stmt->execute([':s' => $scope, ':k' => $hash]);
+    $row = $stmt->fetch();
+
+    if (!$row || ($now - (int)$row['first_at']) > $windowSec) {
+        $attempts = 1;
+        $firstAt  = $now;
+        $locked   = ($attempts >= $maxAttempts) ? ($now + $lockSec) : 0;
+    } else {
+        $attempts = (int)$row['attempts'] + 1;
+        $firstAt  = (int)$row['first_at'];
+        $locked   = ($attempts >= $maxAttempts) ? ($now + $lockSec) : (int)$row['locked_until'];
+    }
+
+    $pdo->prepare('
+        INSERT INTO security_rate_limits (scope, key_hash, attempts, first_at, locked_until)
+        VALUES (:s, :k, :a, :f, :l)
+        ON CONFLICT(scope, key_hash) DO UPDATE SET
+            attempts = excluded.attempts,
+            first_at = excluded.first_at,
+            locked_until = excluded.locked_until
+    ')->execute([':s' => $scope, ':k' => $hash, ':a' => $attempts, ':f' => $firstAt, ':l' => $locked]);
+
+    if ($locked > $now) {
+        return ['allowed' => false, 'retry_after' => $locked - $now];
+    }
+    return ['allowed' => true, 'retry_after' => 0];
+}
+
+function rate_limit_clear(string $scope, string $identifier): void
+{
+    $hash = rate_limit_key_hash($scope, $identifier);
+    db()->prepare('DELETE FROM security_rate_limits WHERE scope = :s AND key_hash = :k')
+        ->execute([':s' => $scope, ':k' => $hash]);
+}
+
+function format_wait_minutes(int $seconds): string
+{
+    $mins = max(1, (int)ceil($seconds / 60));
+    return $mins . ' นาที';
+}
+
 function hash_portal_password(string $plain): string
 {
     return password_hash($plain, PASSWORD_DEFAULT);
@@ -65,21 +143,46 @@ function current_admin(): ?array
 function require_admin(string $prefix = '../'): void
 {
     require_portal_installed($prefix);
+    send_no_cache_headers();
     if (!is_admin_logged_in()) {
+        // Stealth 404 if a logged-in student tries probing admin URLs
+        if (is_student_logged_in()) {
+            render_stealth_404();
+        }
         set_flash('warning', 'กรุณาเข้าสู่ระบบฝ่ายวิชาการก่อนดำเนินการ');
         redirect($prefix . 'admin_login.php');
     }
 }
 
-function login_admin(string $username, string $password): bool
+function login_admin_attempt(string $username, string $password): array
 {
+    $user = trim($username);
+    if ($user === '' || $password === '') {
+        return ['ok' => false, 'error' => 'กรุณากรอกชื่อผู้ใช้และรหัสผ่านให้ครบถ้วน'];
+    }
+
+    $ip = get_client_ip();
+    $chkIp = rate_limit_check('admin_ip', $ip, 5, 600, 600);
+    if (!$chkIp['allowed']) {
+        return ['ok' => false, 'error' => 'พยายามเข้าสู่ระบบผิดเกินกำหนด กรุณารออีก ' . format_wait_minutes($chkIp['retry_after']) . ' แล้วลองใหม่'];
+    }
+    $chkUser = rate_limit_check('admin_user', $user, 5, 600, 600);
+    if (!$chkUser['allowed']) {
+        return ['ok' => false, 'error' => 'บัญชีนี้ถูกล็อกชั่วคราวเนื่องจากใส่รหัสผิดหลายครั้ง กรุณารออีก ' . format_wait_minutes($chkUser['retry_after'])];
+    }
+
     $stmt = db()->prepare('SELECT id, username, password_hash, full_name FROM admins WHERE username = :u LIMIT 1');
-    $stmt->execute([':u' => trim($username)]);
+    $stmt->execute([':u' => $user]);
     $row = $stmt->fetch();
 
     if (!$row || !verify_portal_password($password, (string)$row['password_hash'])) {
-        return false;
+        rate_limit_hit('admin_ip', $ip, 5, 600, 600);
+        rate_limit_hit('admin_user', $user, 5, 600, 600);
+        return ['ok' => false, 'error' => 'ชื่อผู้ใช้หรือรหัสผ่านฝ่ายวิชาการไม่ถูกต้อง'];
     }
+
+    rate_limit_clear('admin_ip', $ip);
+    rate_limit_clear('admin_user', $user);
 
     // Upgrade non-bcrypt hashes automatically
     if (!str_starts_with_compat((string)$row['password_hash'], '$2y$') && !str_starts_with_compat((string)$row['password_hash'], '$argon2')) {
@@ -91,7 +194,13 @@ function login_admin(string $username, string $password): bool
     $_SESSION['st_admin_id']       = (int)$row['id'];
     $_SESSION['st_admin_username'] = (string)$row['username'];
     $_SESSION['st_admin_fullname'] = (string)$row['full_name'];
-    return true;
+    return ['ok' => true, 'error' => ''];
+}
+
+function login_admin(string $username, string $password): bool
+{
+    $res = login_admin_attempt($username, $password);
+    return (bool)$res['ok'];
 }
 
 function logout_admin(): void
@@ -138,6 +247,7 @@ function current_student(): ?array
 function require_student(): array
 {
     require_portal_installed('');
+    send_no_cache_headers();
     $student = current_student();
     if (!$student) {
         unset($_SESSION['st_student_id']);
@@ -156,34 +266,55 @@ function login_student(string $studentId, string $secretInput, string $mode): ar
         return ['ok' => false, 'error' => 'กรุณากรอกรหัสนักเรียนให้ครบถ้วน'];
     }
 
+    if ($mode === 'citizen_full' && strlen($secretDigits) !== 13) {
+        return ['ok' => false, 'error' => 'กรุณากรอกเลขประจำตัวประชาชนให้ครบ 13 หลัก'];
+    }
+    if ($mode === 'citizen_last4' && strlen($secretDigits) !== 4) {
+        return ['ok' => false, 'error' => 'กรุณากรอกเลขท้ายบัตรประจำตัวประชาชน 4 หลัก'];
+    }
+
+    $ip = get_client_ip();
+    $chkIp = rate_limit_check('stu_ip', $ip, 10, 600, 600);
+    if (!$chkIp['allowed']) {
+        return ['ok' => false, 'error' => 'กรอกข้อมูลผิดหลายครั้งเกินกำหนด กรุณารออีก ' . format_wait_minutes($chkIp['retry_after']) . ' แล้วลองใหม่'];
+    }
+    $chkId = rate_limit_check('stu_id', $studentId, 5, 600, 600);
+    if (!$chkId['allowed']) {
+        return ['ok' => false, 'error' => 'รหัสนักเรียนนี้ถูกล็อกชั่วคราวเนื่องจากยืนยันตัวตนผิดหลายครั้ง กรุณารออีก ' . format_wait_minutes($chkId['retry_after'])];
+    }
+
     $stmt = db()->prepare('SELECT student_id, citizen_hash, citizen_last4_hash, student_name, level, room FROM students WHERE student_id = :id LIMIT 1');
     $stmt->execute([':id' => $studentId]);
     $student = $stmt->fetch();
 
+    // Unified anti-enumeration error message (do not reveal whether a student_id exists)
+    $genericErr = 'รหัสนักเรียนหรือข้อมูลยืนยันตัวตนไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง';
+
     if (!$student) {
-        return ['ok' => false, 'error' => 'ไม่พบรหัสนักเรียนนี้ในระบบ กรุณาตรวจสอบอีกครั้ง'];
+        rate_limit_hit('stu_ip', $ip, 10, 600, 600);
+        rate_limit_hit('stu_id', $studentId, 5, 600, 600);
+        return ['ok' => false, 'error' => $genericErr];
     }
 
     if ($mode === 'citizen_full') {
-        if (strlen($secretDigits) !== 13) {
-            return ['ok' => false, 'error' => 'กรุณากรอกเลขประจำตัวประชาชนให้ครบ 13 หลัก'];
-        }
         $expectedHash = (string)$student['citizen_hash'];
         $actualHash   = hash_student_citizen_full($studentId, $secretDigits);
         if ($expectedHash === '' || !hash_equals($expectedHash, $actualHash)) {
-            return ['ok' => false, 'error' => 'เลขประจำตัวประชาชนไม่ตรงกับข้อมูลในระบบ'];
+            rate_limit_hit('stu_ip', $ip, 10, 600, 600);
+            rate_limit_hit('stu_id', $studentId, 5, 600, 600);
+            return ['ok' => false, 'error' => $genericErr];
         }
     } elseif ($mode === 'citizen_last4') {
-        if (strlen($secretDigits) !== 4) {
-            return ['ok' => false, 'error' => 'กรุณากรอกเลขท้ายบัตรประจำตัวประชาชน 4 หลัก'];
-        }
         $expectedHash = (string)$student['citizen_last4_hash'];
         $actualHash   = hash_student_citizen_last4($studentId, $secretDigits);
         if ($expectedHash === '' || !hash_equals($expectedHash, $actualHash)) {
-            return ['ok' => false, 'error' => 'เลขท้ายบัตรประชาชน 4 หลักไม่ถูกต้อง'];
+            rate_limit_hit('stu_ip', $ip, 10, 600, 600);
+            rate_limit_hit('stu_id', $studentId, 5, 600, 600);
+            return ['ok' => false, 'error' => $genericErr];
         }
     }
 
+    rate_limit_clear('stu_id', $studentId);
     session_regenerate_id(true);
     $_SESSION['st_student_id'] = (string)$student['student_id'];
     return ['ok' => true, 'student' => $student];
@@ -222,8 +353,13 @@ function current_teacher(): ?array
 function require_teacher(string $prefix = '../'): array
 {
     require_portal_installed($prefix);
+    send_no_cache_headers();
     $teacher = current_teacher();
     if (!$teacher) {
+        // Stealth 404 if a logged-in student tries probing teacher URLs
+        if (is_student_logged_in()) {
+            render_stealth_404();
+        }
         unset($_SESSION['st_teacher_code'], $_SESSION['st_teacher_name']);
         set_flash('warning', 'กรุณาเข้าสู่ระบบครูผู้สอนก่อนดำเนินการ');
         redirect($prefix . 'teacher_login.php');
@@ -238,16 +374,31 @@ function login_teacher(string $teacherCode, string $password): array
         return ['ok' => false, 'error' => 'กรุณากรอกรหัสประจำตัวครูและรหัสผ่านให้ครบถ้วน'];
     }
 
+    $ip = get_client_ip();
+    $chkIp = rate_limit_check('tea_ip', $ip, 6, 600, 600);
+    if (!$chkIp['allowed']) {
+        return ['ok' => false, 'error' => 'พยายามเข้าสู่ระบบผิดเกินกำหนด กรุณารออีก ' . format_wait_minutes($chkIp['retry_after']) . ' แล้วลองใหม่'];
+    }
+    $chkCode = rate_limit_check('tea_code', $code, 5, 600, 600);
+    if (!$chkCode['allowed']) {
+        return ['ok' => false, 'error' => 'บัญชีครูนี้ถูกล็อกชั่วคราวเนื่องจากใส่รหัสผิดหลายครั้ง กรุณารออีก ' . format_wait_minutes($chkCode['retry_after'])];
+    }
+
     $stmt = db()->prepare('SELECT teacher_code, first_name, last_name, password_hash, is_active FROM teachers WHERE LOWER(teacher_code) = LOWER(:c) LIMIT 1');
     $stmt->execute([':c' => $code]);
     $row = $stmt->fetch();
 
     if (!$row || !verify_portal_password($password, (string)$row['password_hash'])) {
+        rate_limit_hit('tea_ip', $ip, 6, 600, 600);
+        rate_limit_hit('tea_code', $code, 5, 600, 600);
         return ['ok' => false, 'error' => 'รหัสประจำตัวครูหรือรหัสผ่านไม่ถูกต้อง'];
     }
     if ((int)$row['is_active'] !== 1) {
         return ['ok' => false, 'error' => 'บัญชีครูผู้สอนนี้ถูกระงับการใช้งานชั่วคราว กรุณาติดต่อฝ่ายวิชาการ'];
     }
+
+    rate_limit_clear('tea_ip', $ip);
+    rate_limit_clear('tea_code', $code);
 
     // Upgrade non-bcrypt hashes automatically
     if (!str_starts_with_compat((string)$row['password_hash'], '$2y$') && !str_starts_with_compat((string)$row['password_hash'], '$argon2')) {
