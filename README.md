@@ -283,3 +283,4 @@ StudentTest-Webportal/
 - **ผู้พัฒนา (Developer)**: `kuromineko_dev`
 - **โปรแกรมเดสก์ท็อปคู่กัน (Windows WPF / OMR)**: [kuromineko/student-test](https://github.com/kuromineko/student-test)
 - **สัญญาอนุญาต (License)**: เผยแพร่ภายใต้สัญญาอนุญาต [MIT License](LICENSE) — ใช้งานฟรีอย่างเต็มรูปแบบและสามารถพัฒนาต่อยอดได้โดยไม่มีเงื่อนไข
+- **แนวทางชุมชนและความปลอดภัย (Community & Governance)**: [Code of Conduct](CODE_OF_CONDUCT.md) · [Contributing Guide](CONTRIBUTING.md) · [Security Policy](SECURITY.md)

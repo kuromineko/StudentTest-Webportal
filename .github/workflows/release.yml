@@ -35,7 +35,7 @@ jobs:
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
           mkdir -p /tmp/release-stage /tmp/release-out
-          rsync -av --exclude='.git' --exclude='.github' --exclude='.gitignore' --exclude='docs' ./ /tmp/release-stage/
+          rsync -av --exclude='.git' --exclude='.github' --exclude='.gitignore' --exclude='docs' --exclude='CODE_OF_CONDUCT.md' --exclude='CONTRIBUTING.md' --exclude='SECURITY.md' ./ /tmp/release-stage/
           (cd /tmp/release-stage && zip -r "/tmp/release-out/StudentTest-Webportal-${TAG}.zip" .)
           (cd /tmp/release-out && sha256sum "StudentTest-Webportal-${TAG}.zip" > SHA256SUMS.txt)
 
