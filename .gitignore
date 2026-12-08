@@ -13,6 +13,11 @@ uploads/*
 !uploads/.htaccess
 !uploads/index.php
 
+# Protected exam question images (never commit school exam images)
+data/exam_media/*
+!data/exam_media/.htaccess
+!data/exam_media/index.php
+
 # Logs & temp files
 *.log
 *.tmp

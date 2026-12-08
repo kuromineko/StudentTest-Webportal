@@ -1,0 +1,9 @@
+# Block all direct HTTP access to exam question images (served via teacher/media.php after auth only)
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>
+

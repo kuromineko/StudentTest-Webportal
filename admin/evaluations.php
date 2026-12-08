@@ -47,7 +47,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
         fputcsv($out, [
             'โครงการสอบ', 'ภาคเรียน/ปีการศึกษา', 'รหัสวิชา', 'ชื่อรายวิชา', 'ครูผู้สอน',
             'จำนวนผู้ประเมิน', 'หัวข้อ 1', 'หัวข้อ 2', 'หัวข้อ 3', 'หัวข้อ 4', 'หัวข้อ 5', 'คะแนนเฉลี่ยรวม', 'ระดับคุณภาพ',
-        ]);
+        ], ',', '"', '\\');
         foreach ($summaryRows as $r) {
             $lvl = teacher_eval_level((float)$r['avg_total']);
             fputcsv($out, [
@@ -64,7 +64,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
                 number_format((float)$r['avg_q5'], 2),
                 number_format((float)$r['avg_total'], 2),
                 $lvl['label'],
-            ]);
+            ], ',', '"', '\\');
         }
         fclose($out);
     }

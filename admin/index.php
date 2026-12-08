@@ -5,7 +5,8 @@ require_admin('../');
 $pdo = db();
 $projectsTotal = (int)$pdo->query('SELECT COUNT(*) FROM exam_projects')->fetchColumn();
 $projectsPub   = (int)$pdo->query('SELECT COUNT(*) FROM exam_projects WHERE is_published = 1')->fetchColumn();
-$subjectsTotal = (int)$pdo->query('SELECT COUNT(*) FROM exam_subjects')->fetchColumn();
+$masterSubj    = (int)$pdo->query('SELECT COUNT(*) FROM subjects')->fetchColumn();
+$teachersTotal = (int)$pdo->query('SELECT COUNT(*) FROM teachers')->fetchColumn();
 $studentsTotal = (int)$pdo->query('SELECT COUNT(*) FROM students')->fetchColumn();
 $resultsTotal  = (int)$pdo->query('SELECT COUNT(*) FROM exam_results')->fetchColumn();
 
@@ -25,8 +26,8 @@ render_admin_layout_start('ภาพรวมระบบ (Dashboard)', 'dashboa
     <div class="stat-card">
         <div class="stat-icon blue"><?= svg_icon('book', 24) ?></div>
         <div>
-            <div class="stat-value"><?= number_format($subjectsTotal) ?></div>
-            <div class="stat-label">รายวิชาทั้งหมด</div>
+            <div class="stat-value"><?= number_format($masterSubj) ?> / <?= number_format($teachersTotal) ?></div>
+            <div class="stat-label">รายวิชาในคลัง / ครูผู้สอน</div>
         </div>
     </div>
     <div class="stat-card">
@@ -49,21 +50,24 @@ render_admin_layout_start('ภาพรวมระบบ (Dashboard)', 'dashboa
 <div class="steps-grid" style="margin:0 0 22px;">
     <div class="step-card">
         <div class="step-num">1</div>
-        <h3>นำเข้าฐานข้อมูลสำหรับเว็บ (.STDB)</h3>
-        <p style="margin-bottom:14px;">อัปโหลดไฟล์จากเมนู 5 ของโปรแกรม StudentTest ได้ทั้ง DB ตั้งต้นของโรงเรียน และ DB ผลสอบทีละการสอบ โดยเก็บประวัติทุกภาคเรียนไว้ครบถ้วน</p>
-        <a href="import.php" class="btn btn-primary btn-sm"><?= svg_icon('upload', 15) ?> ไปหน้านำเข้า .STDB</a>
+        <h3>ข้อมูลพื้นฐาน (วิชา / ครู / นักเรียน)</h3>
+        <p style="margin-bottom:14px;">เพิ่มรายวิชา บัญชีครูผู้สอน และรายชื่อนักเรียนผ่านหน้าเว็บ หรือนำเข้าจำนวนมากจากไฟล์ Excel (.xlsx / .csv) ได้ทันที</p>
+        <a href="master_data.php" class="btn btn-primary btn-sm"><?= svg_icon('users', 15) ?> จัดการข้อมูลพื้นฐาน</a>
     </div>
     <div class="step-card">
         <div class="step-num">2</div>
-        <h3>ตรวจสอบและประกาศผลสอบ</h3>
-        <p style="margin-bottom:14px;">เลือกเปิดหรือปิดการประกาศผลของแต่ละโครงการสอบ และค้นหาตรวจสอบคะแนนรายบุคคลได้ทันที</p>
+        <h3>โครงการสอบ &amp; มอบหมายรายวิชา</h3>
+        <p style="margin-bottom:14px;">สร้างโครงการสอบใหม่ กำหนดรายวิชาและครูผู้สอน ตรวจสอบคะแนน และเปิด/ปิดการประกาศผลสอบแต่ละโครงการ</p>
         <a href="projects.php" class="btn btn-secondary btn-sm"><?= svg_icon('clipboard', 15) ?> จัดการโครงการสอบ</a>
     </div>
     <div class="step-card">
         <div class="step-num">3</div>
-        <h3>ปรับแต่งหน้าเว็บและธีมสีโรงเรียน</h3>
-        <p style="margin-bottom:14px;">ตั้งค่าชื่อโรงเรียน โลโก้ ธีมสี ข้อความหน้าแรก หน้า Login นักเรียน และตัวเลือกการแสดงผลหน้าภายในนักเรียน</p>
-        <a href="settings.php" class="btn btn-secondary btn-sm"><?= svg_icon('palette', 15) ?> ตั้งค่าหน้าเว็บ</a>
+        <h3>นำเข้า .STDB หรือตั้งค่าเว็บไซต์</h3>
+        <p style="margin-bottom:14px;">รองรับการอัปโหลดผลสอบจากโปรแกรม StudentTest Desktop เมนู 5 และปรับแต่งธีมสี หัวข้อประเมิน ฟอร์มพิมพ์ A4</p>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <a href="import.php" class="btn btn-secondary btn-sm"><?= svg_icon('upload', 14) ?> นำเข้า .STDB</a>
+            <a href="settings.php" class="btn btn-secondary btn-sm"><?= svg_icon('palette', 14) ?> ตั้งค่าเว็บ</a>
+        </div>
     </div>
 </div>
 

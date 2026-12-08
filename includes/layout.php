@@ -68,6 +68,7 @@ function render_public_navbar(string $active = 'home'): void
 {
     $s = get_settings();
     $studentLoggedIn = is_student_logged_in();
+    $teacherLoggedIn = is_teacher_logged_in();
     $adminLoggedIn   = is_admin_logged_in();
     ?>
 <header class="site-header no-print">
@@ -101,6 +102,16 @@ function render_public_navbar(string $active = 'home'): void
             <?php else: ?>
                 <a href="student_login.php" class="btn btn-primary btn-sm <?= $active === 'student_login' ? 'active' : '' ?>">
                     <?= svg_icon('login', 15) ?> ตรวจสอบผลสอบ (นักเรียน)
+                </a>
+            <?php endif; ?>
+
+            <?php if ($teacherLoggedIn): ?>
+                <a href="teacher/index.php" class="nav-link <?= $active === 'teacher' ? 'active' : '' ?>">
+                    <?= svg_icon('book', 15) ?> ระบบครูผู้สอน
+                </a>
+            <?php else: ?>
+                <a href="teacher_login.php" class="nav-link <?= $active === 'teacher_login' ? 'active' : '' ?>">
+                    <?= svg_icon('user', 15) ?> ครูผู้สอน
                 </a>
             <?php endif; ?>
 
@@ -147,6 +158,7 @@ function render_public_footer(): void
             <h4>เมนูลัด</h4>
             <a href="index.php"><?= svg_icon('home', 14) ?> หน้าแรก</a>
             <a href="student_login.php"><?= svg_icon('user', 14) ?> ตรวจสอบผลสอบนักเรียน</a>
+            <a href="teacher_login.php"><?= svg_icon('book', 14) ?> ระบบครูผู้สอน (ออกข้อสอบ / ตรวจ OMR)</a>
             <a href="verify.php"><?= svg_icon('verified', 14) ?> ตรวจสอบความถูกต้องของเอกสาร</a>
             <a href="admin_login.php"><?= svg_icon('shield', 14) ?> ระบบจัดการฝ่ายวิชาการ</a>
             <a href="about.php"><?= svg_icon('info', 14) ?> เกี่ยวกับระบบ &amp; ผู้พัฒนา</a>
@@ -184,24 +196,27 @@ function render_admin_layout_start(string $pageTitle, string $activeMenu): void
         </div>
 
         <nav class="admin-nav">
-            <div class="admin-nav-label">เมนูปฏิบัติงาน</div>
+            <div class="admin-nav-label">เมนูปฏิบัติงานตามขั้นตอน</div>
             <a href="index.php" class="admin-nav-item <?= $activeMenu === 'dashboard' ? 'active' : '' ?>">
                 <?= svg_icon('dashboard', 18) ?> <span>1. ภาพรวมระบบ</span>
             </a>
-            <a href="import.php" class="admin-nav-item <?= $activeMenu === 'import' ? 'active' : '' ?>">
-                <?= svg_icon('upload', 18) ?> <span>2. นำเข้าไฟล์ .STDB</span>
+            <a href="master_data.php" class="admin-nav-item <?= $activeMenu === 'master_data' ? 'active' : '' ?>">
+                <?= svg_icon('users', 18) ?> <span>2. ข้อมูลพื้นฐาน (วิชา/ครู/นร.)</span>
             </a>
             <a href="projects.php" class="admin-nav-item <?= $activeMenu === 'projects' ? 'active' : '' ?>">
-                <?= svg_icon('clipboard', 18) ?> <span>3. โครงการสอบ &amp; ผลคะแนน</span>
+                <?= svg_icon('clipboard', 18) ?> <span>3. โครงการสอบ &amp; มอบหมายวิชา</span>
+            </a>
+            <a href="import.php" class="admin-nav-item <?= $activeMenu === 'import' ? 'active' : '' ?>">
+                <?= svg_icon('upload', 18) ?> <span>4. นำเข้า .STDB (Desktop)</span>
             </a>
             <a href="evaluations.php" class="admin-nav-item <?= $activeMenu === 'evaluations' ? 'active' : '' ?>">
-                <?= svg_icon('star', 18) ?> <span>4. ผลประเมินผู้สอน &amp; ประวัติพิมพ์</span>
+                <?= svg_icon('star', 18) ?> <span>5. ผลประเมิน &amp; ประวัติพิมพ์</span>
             </a>
             <a href="settings.php" class="admin-nav-item <?= $activeMenu === 'settings' ? 'active' : '' ?>">
-                <?= svg_icon('settings', 18) ?> <span>5. ตั้งค่าหน้าเว็บ &amp; ฟอร์มพิมพ์</span>
+                <?= svg_icon('settings', 18) ?> <span>6. ตั้งค่าหน้าเว็บ &amp; ฟอร์มพิมพ์</span>
             </a>
             <a href="about.php" class="admin-nav-item <?= $activeMenu === 'about' ? 'active' : '' ?>">
-                <?= svg_icon('info', 18) ?> <span>6. เกี่ยวกับระบบ &amp; ผู้พัฒนา</span>
+                <?= svg_icon('info', 18) ?> <span>7. เกี่ยวกับระบบ &amp; ผู้พัฒนา</span>
             </a>
 
             <div class="admin-nav-label" style="margin-top:18px;">หน้าเว็บไซต์</div>
@@ -255,5 +270,91 @@ function render_admin_layout_end(): void
 </body>
 </html>
     <?php
+}
+
+function render_teacher_layout_start(string $pageTitle, string $activeMenu, ?array $activeSubject = null): void
+{
+    $s = get_settings();
+    $teacher = current_teacher();
+    $esParam = $activeSubject ? '?es_id=' . (int)$activeSubject['id'] : '';
+    render_head($pageTitle . ' (ครูผู้สอน)', '../');
+    ?>
+<body class="admin-body">
+<div class="admin-shell">
+    <aside class="admin-sidebar" id="adminSidebar" style="background:linear-gradient(180deg, #103A2A 0%, #154E38 100%);">
+        <div class="admin-sidebar-head">
+            <?= render_school_logo($s, '../', 'logo-sm') ?>
+            <div class="admin-sidebar-brand">
+                <strong>ระบบครูผู้สอน</strong>
+                <span><?= e($s['school_name']) ?></span>
+            </div>
+        </div>
+
+        <nav class="admin-nav">
+            <div class="admin-nav-label">ขั้นตอนปฏิบัติงานครูผู้สอน</div>
+            <a href="index.php" class="admin-nav-item <?= $activeMenu === 'dashboard' ? 'active' : '' ?>">
+                <?= svg_icon('dashboard', 18) ?> <span>1. รายวิชาที่รับผิดชอบ</span>
+            </a>
+            <a href="questions.php<?= e($esParam) ?>" class="admin-nav-item <?= $activeMenu === 'questions' ? 'active' : '' ?>">
+                <?= svg_icon('book', 18) ?> <span>2. คลังข้อสอบ</span>
+            </a>
+            <a href="exam_paper.php<?= e($esParam) ?>" class="admin-nav-item <?= $activeMenu === 'exam_paper' ? 'active' : '' ?>">
+                <?= svg_icon('shuffle', 18) ?> <span>3. สร้างชุดข้อสอบ &amp; เฉลย</span>
+            </a>
+            <a href="answer_sheet.php<?= e($esParam) ?>" class="admin-nav-item <?= $activeMenu === 'answer_sheet' ? 'active' : '' ?>">
+                <?= svg_icon('omr', 18) ?> <span>4. สร้างกระดาษคำตอบ OMR</span>
+            </a>
+            <a href="omr_grader.php<?= e($esParam) ?>" class="admin-nav-item <?= $activeMenu === 'omr_grader' ? 'active' : '' ?>">
+                <?= svg_icon('camera', 18) ?> <span>5. ตรวจข้อสอบ OMR</span>
+            </a>
+            <a href="score_report.php<?= e($esParam) ?>" class="admin-nav-item <?= $activeMenu === 'score_report' ? 'active' : '' ?>">
+                <?= svg_icon('chart', 18) ?> <span>6. รายงานผลคะแนน</span>
+            </a>
+
+            <div class="admin-nav-label" style="margin-top:18px;">หน้าเว็บไซต์</div>
+            <a href="../index.php" target="_blank" class="admin-nav-item">
+                <?= svg_icon('external', 18) ?> <span>เปิดหน้าเว็บไซต์โรงเรียน</span>
+            </a>
+        </nav>
+
+        <div class="admin-sidebar-foot">
+            <div class="admin-user-chip">
+                <?= svg_icon('user', 16) ?>
+                <div>
+                    <strong><?= e($teacher['full_name'] ?? 'ครูผู้สอน') ?></strong>
+                    <span>รหัสครู: <?= e($teacher['teacher_code'] ?? '') ?></span>
+                </div>
+            </div>
+            <a href="logout.php" class="btn btn-danger btn-block btn-sm">
+                <?= svg_icon('logout', 15) ?> ออกจากระบบครู
+            </a>
+        </div>
+    </aside>
+
+    <div class="admin-main">
+        <header class="admin-topbar">
+            <div class="admin-topbar-left">
+                <button type="button" class="admin-menu-btn" onclick="document.getElementById('adminSidebar').classList.toggle('open')">
+                    <span></span><span></span><span></span>
+                </button>
+                <h1 class="admin-page-title"><?= e($pageTitle) ?></h1>
+            </div>
+            <div class="admin-topbar-right">
+                <?php if ($activeSubject): ?>
+                    <span class="badge badge-excellent" style="font-size:12.5px; padding:6px 12px;">
+                        <?= e($activeSubject['subject_code']) ?> <?= e($activeSubject['subject_name']) ?> (<?= e($activeSubject['class_level']) ?>)
+                    </span>
+                <?php endif; ?>
+            </div>
+        </header>
+
+        <main class="admin-content">
+            <?php render_flash(); ?>
+    <?php
+}
+
+function render_teacher_layout_end(): void
+{
+    render_admin_layout_end();
 }
 

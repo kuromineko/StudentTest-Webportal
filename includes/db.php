@@ -210,6 +210,53 @@ function init_portal_schema(PDO $pdo): void
         CREATE INDEX IF NOT EXISTS idx_eval_project_subject ON teacher_evaluations(portal_project_id, subject_code);
         CREATE INDEX IF NOT EXISTS idx_eval_student ON teacher_evaluations(student_id);
 
+        CREATE TABLE IF NOT EXISTS subjects (
+            subject_code TEXT PRIMARY KEY,
+            subject_name TEXT NOT NULL,
+            class_level TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS teachers (
+            teacher_code TEXT PRIMARY KEY,
+            first_name TEXT NOT NULL,
+            last_name TEXT NOT NULL DEFAULT '',
+            password_hash TEXT NOT NULL,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS questions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subject_code TEXT NOT NULL,
+            question_no INTEGER NOT NULL DEFAULT 1,
+            question_text TEXT NOT NULL,
+            choice1 TEXT NOT NULL,
+            choice2 TEXT NOT NULL,
+            choice3 TEXT NOT NULL,
+            choice4 TEXT NOT NULL,
+            correct_answer INTEGER NOT NULL DEFAULT 1,
+            image_file TEXT NOT NULL DEFAULT '',
+            created_by TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_questions_subject ON questions(subject_code, question_no);
+
+        CREATE TABLE IF NOT EXISTS answer_keys (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            portal_project_id INTEGER NOT NULL DEFAULT 0,
+            subject_code TEXT NOT NULL,
+            class_level TEXT NOT NULL DEFAULT '',
+            test_set INTEGER NOT NULL DEFAULT 1,
+            answers_csv TEXT NOT NULL DEFAULT '',
+            question_order_json TEXT NOT NULL DEFAULT '[]',
+            total_questions INTEGER NOT NULL DEFAULT 0,
+            created_by TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL,
+            UNIQUE(portal_project_id, subject_code, class_level, test_set)
+        );
+
         CREATE TABLE IF NOT EXISTS printed_documents (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             doc_code TEXT NOT NULL UNIQUE,
@@ -242,6 +289,15 @@ function init_portal_schema(PDO $pdo): void
     }
     if (!isset($stuCols['citizen_last4_hash'])) {
         $pdo->exec("ALTER TABLE students ADD COLUMN citizen_last4_hash TEXT NOT NULL DEFAULT ''");
+    }
+
+    // Ensure teacher_code column exists on exam_subjects for Phase 1+ web teacher assignment
+    $esCols = [];
+    foreach ($pdo->query('PRAGMA table_info(exam_subjects)')->fetchAll() as $col) {
+        $esCols[strtolower((string)$col['name'])] = true;
+    }
+    if (!isset($esCols['teacher_code'])) {
+        $pdo->exec("ALTER TABLE exam_subjects ADD COLUMN teacher_code TEXT NOT NULL DEFAULT ''");
     }
 
     // Seed default settings if missing

@@ -47,6 +47,9 @@ render_head('หน้าแรก', '');
                         <?= svg_icon('login', 18) ?> เข้าสู่ระบบตรวจสอบผลสอบ
                     </a>
                 <?php endif; ?>
+                <a href="teacher_login.php" class="btn btn-ghost-light btn-lg">
+                    <?= svg_icon('book', 18) ?> สำหรับครูผู้สอน
+                </a>
                 <a href="admin_login.php" class="btn btn-ghost-light btn-lg">
                     <?= svg_icon('shield', 18) ?> สำหรับฝ่ายวิชาการ
                 </a>

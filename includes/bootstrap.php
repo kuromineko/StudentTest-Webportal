@@ -415,6 +415,18 @@ function teacher_eval_level(float $avg): array
 }
 
 /**
+ * Standard Thai school class levels list
+ */
+function standard_class_levels(): array
+{
+    return [
+        'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6',
+        'ม.1', 'ม.2', 'ม.3', 'ม.4', 'ม.5', 'ม.6',
+        'ปวช.1', 'ปวช.2', 'ปวช.3', 'ปวส.1', 'ปวส.2',
+    ];
+}
+
+/**
  * Calculate performance badge from percentage score
  */
 function score_evaluation(float $percent): array
