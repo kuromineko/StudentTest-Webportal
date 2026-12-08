@@ -73,14 +73,18 @@ render_head('เข้าสู่ระบบครูผู้สอน', '');
 
                 <div class="form-group">
                     <label class="form-label" for="teacher_code">รหัสประจำตัวครู (Teacher Code) *</label>
-                    <input type="text" id="teacher_code" name="teacher_code" class="form-control" value="<?= e($selectedCode) ?>" placeholder="เช่น T001" required autofocus autocomplete="username">
+                    <div class="input-wrap">
+                        <span class="input-icon"><?= svg_icon('user', 18) ?></span>
+                        <input type="text" id="teacher_code" name="teacher_code" class="form-control" value="<?= e($selectedCode) ?>" placeholder="เช่น T001" required autofocus autocomplete="username">
+                    </div>
                 </div>
 
                 <div class="form-group">
                     <label class="form-label" for="teacher_pass">รหัสผ่าน *</label>
-                    <div class="input-with-btn">
-                        <input type="password" id="teacher_pass" name="password" class="form-control" required autocomplete="current-password">
-                        <button type="button" class="input-eye-btn" data-toggle-password="teacher_pass" aria-label="แสดงรหัสผ่าน">
+                    <div class="input-wrap">
+                        <span class="input-icon"><?= svg_icon('lock', 18) ?></span>
+                        <input type="password" id="teacher_pass" name="password" class="form-control has-toggle" required autocomplete="current-password">
+                        <button type="button" class="password-toggle" data-toggle-password="teacher_pass" aria-label="แสดงรหัสผ่าน">
                             <?= svg_icon('eye', 18) ?>
                         </button>
                     </div>
