@@ -18,6 +18,11 @@ data/exam_media/*
 !data/exam_media/.htaccess
 !data/exam_media/index.php
 
+# Runtime server-side backups (never commit school backups)
+data/backups/*
+!data/backups/.htaccess
+data/tmp_restore_*
+
 # Logs & temp files
 *.log
 *.tmp

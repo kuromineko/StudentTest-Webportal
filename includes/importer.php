@@ -337,6 +337,192 @@ function import_stdb_file(
             }
         }
 
+        // 7.5 Optional sync of extended academic tables from Desktop v2.0+ Web-Export (.STDB FormatVersion 2)
+        if (stdb_table_exists($src, 'PortalSettings')) {
+            $keyMap = [
+                'TimetableConfig' => 'timetable_config',
+                'SignerName'      => 'report_signer_name',
+                'SignerTitle'     => 'report_signer_title',
+                'DirectorName'    => 'report_director_name',
+                'DirectorTitle'   => 'report_director_title',
+            ];
+            $upSet = $dst->prepare('INSERT INTO settings (setting_key, setting_value) VALUES (:k, :v) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value');
+            foreach ($src->query('SELECT SettingKey, SettingValue FROM PortalSettings')->fetchAll() as $ps) {
+                $sk = (string)($ps['SettingKey'] ?? '');
+                $sv = trim((string)($ps['SettingValue'] ?? ''));
+                if (isset($keyMap[$sk]) && $sv !== '') {
+                    $upSet->execute([':k' => $keyMap[$sk], ':v' => $sv]);
+                }
+            }
+        }
+
+        if (stdb_table_exists($src, 'Announcements')) {
+            $chkAnn = $dst->prepare('SELECT id FROM announcements WHERE title = :t AND created_at = :dt LIMIT 1');
+            $insAnn = $dst->prepare('
+                INSERT INTO announcements (title, content, author_role, author_code, author_name, target_audience, target_level, target_room, is_pinned, is_active, created_at)
+                VALUES (:t, :c, :ar, \'\', :an, :ta, :tl, :tr, :ip, :ia, :dt)
+            ');
+            foreach ($src->query('SELECT * FROM Announcements WHERE IsActive = 1')->fetchAll() as $a) {
+                $aTitle = trim((string)($a['Title'] ?? ''));
+                $aDate  = trim((string)($a['CreatedAt'] ?? $now));
+                if ($aTitle === '') continue;
+                $chkAnn->execute([':t' => $aTitle, ':dt' => $aDate]);
+                if ($chkAnn->fetch()) continue;
+                $insAnn->execute([
+                    ':t'  => $aTitle,
+                    ':c'  => (string)($a['Content'] ?? ''),
+                    ':ar' => (string)($a['AuthorRole'] ?? 'admin'),
+                    ':an' => (string)($a['AuthorName'] ?? 'ฝ่ายวิชาการ'),
+                    ':ta' => (string)($a['TargetAudience'] ?? 'all'),
+                    ':tl' => (string)($a['TargetLevel'] ?? ''),
+                    ':tr' => (string)($a['TargetRoom'] ?? ''),
+                    ':ip' => (int)($a['IsPinned'] ?? 0),
+                    ':ia' => (int)($a['IsActive'] ?? 1),
+                    ':dt' => $aDate,
+                ]);
+            }
+        }
+
+        if (stdb_table_exists($src, 'ClassTimetables')) {
+            $upTt = $dst->prepare('
+                INSERT INTO class_timetables (semester, academic_year, day_of_week, period_no, start_time, end_time, class_level, room, subject_code, subject_name, teacher_code, teacher_name, classroom, created_at)
+                VALUES (:s, :y, :d, :p, :st, :et, :lv, :rm, :sc, :sn, \'\', :tn, :cr, :dt)
+                ON CONFLICT(semester, academic_year, day_of_week, period_no, class_level, room) DO UPDATE SET
+                    start_time = excluded.start_time, end_time = excluded.end_time,
+                    subject_code = excluded.subject_code, subject_name = excluded.subject_name,
+                    teacher_name = excluded.teacher_name, classroom = excluded.classroom
+            ');
+            foreach ($src->query('SELECT * FROM ClassTimetables')->fetchAll() as $tt) {
+                $upTt->execute([
+                    ':s'  => (string)($tt['Semester'] ?? '1'),
+                    ':y'  => (string)($tt['AcademicYear'] ?? ''),
+                    ':d'  => (int)($tt['DayOfWeek'] ?? 1),
+                    ':p'  => (int)($tt['PeriodNo'] ?? 1),
+                    ':st' => (string)($tt['StartTime'] ?? ''),
+                    ':et' => (string)($tt['EndTime'] ?? ''),
+                    ':lv' => (string)($tt['ClassLevel'] ?? ''),
+                    ':rm' => (string)($tt['Room'] ?? ''),
+                    ':sc' => (string)($tt['SubjectCode'] ?? ''),
+                    ':sn' => (string)($tt['SubjectName'] ?? ''),
+                    ':tn' => (string)($tt['TeacherName'] ?? ''),
+                    ':cr' => (string)($tt['Classroom'] ?? ''),
+                    ':dt' => (string)($tt['CreatedAt'] ?? $now),
+                ]);
+            }
+        }
+
+        if (stdb_table_exists($src, 'ExamSchedules') && $defaultPortalProjectId > 0) {
+            $chkSc = $dst->prepare('SELECT id FROM exam_schedules WHERE portal_project_id = :pid AND exam_date = :ed AND start_time = :st AND class_level = :lv AND subject_name = :sn LIMIT 1');
+            $insSc = $dst->prepare('
+                INSERT INTO exam_schedules (portal_project_id, exam_date, start_time, end_time, class_level, subject_code, subject_name, exam_room, proctor_name, note, created_at)
+                VALUES (:pid, :ed, :st, :et, :lv, :sc, :sn, :rm, :pr, :nt, :dt)
+            ');
+            foreach ($src->query('SELECT * FROM ExamSchedules')->fetchAll() as $sc) {
+                $srcPid = (int)($sc['ProjectId'] ?? 0);
+                $pid    = $projectIdMap[$srcPid] ?? $defaultPortalProjectId;
+                $ed     = trim((string)($sc['ExamDate'] ?? ''));
+                $sn     = trim((string)($sc['SubjectName'] ?? ''));
+                if ($ed === '' || $sn === '') continue;
+                $chkSc->execute([':pid' => $pid, ':ed' => $ed, ':st' => (string)($sc['StartTime'] ?? ''), ':lv' => (string)($sc['ClassLevel'] ?? ''), ':sn' => $sn]);
+                if ($chkSc->fetch()) continue;
+                $insSc->execute([
+                    ':pid' => $pid,
+                    ':ed'  => $ed,
+                    ':st'  => (string)($sc['StartTime'] ?? '09:00'),
+                    ':et'  => (string)($sc['EndTime'] ?? '10:00'),
+                    ':lv'  => (string)($sc['ClassLevel'] ?? ''),
+                    ':sc'  => (string)($sc['SubjectCode'] ?? ''),
+                    ':sn'  => $sn,
+                    ':rm'  => (string)($sc['ExamRoom'] ?? ''),
+                    ':pr'  => (string)($sc['ProctorName'] ?? ''),
+                    ':nt'  => (string)($sc['Note'] ?? ''),
+                    ':dt'  => (string)($sc['CreatedAt'] ?? $now),
+                ]);
+            }
+        }
+
+        if (stdb_table_exists($src, 'AttendanceRecords')) {
+            $upAtt = $dst->prepare('
+                INSERT INTO attendance_records (subject_code, class_level, room, attend_date, period_no, student_id, status, note, recorded_by, updated_at)
+                VALUES (:sc, :lv, :rm, :dt, :p, :sid, :st, :nt, \'desktop\', :up)
+                ON CONFLICT(subject_code, attend_date, period_no, student_id) DO UPDATE SET
+                    status = excluded.status, note = excluded.note, updated_at = excluded.updated_at
+            ');
+            foreach ($src->query('SELECT * FROM AttendanceRecords')->fetchAll() as $ar) {
+                $upAtt->execute([
+                    ':sc'  => (string)($ar['SubjectCode'] ?? ''),
+                    ':lv'  => (string)($ar['ClassLevel'] ?? ''),
+                    ':rm'  => (string)($ar['Room'] ?? ''),
+                    ':dt'  => (string)($ar['AttendDate'] ?? ''),
+                    ':p'   => (int)($ar['PeriodNo'] ?? 1),
+                    ':sid' => (string)($ar['StudentId'] ?? ''),
+                    ':st'  => (string)($ar['Status'] ?? 'present'),
+                    ':nt'  => (string)($ar['Note'] ?? ''),
+                    ':up'  => (string)($ar['UpdatedAt'] ?? $now),
+                ]);
+            }
+        }
+
+        if (stdb_table_exists($src, 'GradeStructures')) {
+            $gsMap = [];
+            $upGs = $dst->prepare('
+                INSERT INTO grade_structures (semester, academic_year, subject_code, subject_name, class_level, teacher_code, teacher_name, credits, w_collect1, w_midterm, w_collect2, w_final, label_c1, label_mid, label_c2, label_fin, is_published, updated_at)
+                VALUES (:s, :y, :sc, :sn, :lv, \'\', :tn, :cr, :w1, :wm, :w2, :wf, :l1, :lm, :l2, :lf, :pub, :up)
+                ON CONFLICT(semester, academic_year, subject_code, class_level) DO UPDATE SET
+                    subject_name = excluded.subject_name, teacher_name = excluded.teacher_name,
+                    credits = excluded.credits, w_collect1 = excluded.w_collect1, w_midterm = excluded.w_midterm,
+                    w_collect2 = excluded.w_collect2, w_final = excluded.w_final,
+                    is_published = excluded.is_published, updated_at = excluded.updated_at
+            ');
+            $findGs = $dst->prepare('SELECT id FROM grade_structures WHERE semester = :s AND academic_year = :y AND subject_code = :sc AND class_level = :lv LIMIT 1');
+            foreach ($src->query('SELECT * FROM GradeStructures')->fetchAll() as $gs) {
+                $sSem = (string)($gs['Semester'] ?? '1');
+                $sYr  = (string)($gs['AcademicYear'] ?? '');
+                $sSc  = (string)($gs['SubjectCode'] ?? '');
+                $sLv  = (string)($gs['ClassLevel'] ?? '');
+                $upGs->execute([
+                    ':s'   => $sSem, ':y' => $sYr, ':sc' => $sSc, ':sn' => (string)($gs['SubjectName'] ?? ''),
+                    ':lv'  => $sLv, ':tn' => (string)($gs['TeacherName'] ?? ''), ':cr' => (float)($gs['Credits'] ?? 1.0),
+                    ':w1'  => (float)($gs['WCollect1'] ?? 20), ':wm' => (float)($gs['WMidterm'] ?? 20),
+                    ':w2'  => (float)($gs['WCollect2'] ?? 30), ':wf' => (float)($gs['WFinal'] ?? 30),
+                    ':l1'  => (string)($gs['LabelC1'] ?? 'เก็บก่อนกลางภาค'), ':lm' => (string)($gs['LabelMid'] ?? 'สอบกลางภาค'),
+                    ':l2'  => (string)($gs['LabelC2'] ?? 'เก็บหลังกลางภาค'), ':lf' => (string)($gs['LabelFin'] ?? 'สอบปลายภาค'),
+                    ':pub' => (int)($gs['IsPublished'] ?? 1), ':up' => (string)($gs['UpdatedAt'] ?? $now),
+                ]);
+                $findGs->execute([':s' => $sSem, ':y' => $sYr, ':sc' => $sSc, ':lv' => $sLv]);
+                $gsMap[(int)$gs['Id']] = (int)$findGs->fetchColumn();
+            }
+
+            if (!empty($gsMap) && stdb_table_exists($src, 'GradeRecords')) {
+                $upGr = $dst->prepare('
+                    INSERT INTO grade_records (structure_id, student_id, s_collect1, s_midterm, s_collect2, s_final, total_score, grade_code, special_status, note, updated_at)
+                    VALUES (:stid, :sid, :c1, :m, :c2, :f, :tot, :g, :sp, :nt, :up)
+                    ON CONFLICT(structure_id, student_id) DO UPDATE SET
+                        s_collect1 = excluded.s_collect1, s_midterm = excluded.s_midterm,
+                        s_collect2 = excluded.s_collect2, s_final = excluded.s_final,
+                        total_score = excluded.total_score, grade_code = excluded.grade_code,
+                        special_status = excluded.special_status, note = excluded.note, updated_at = excluded.updated_at
+                ');
+                foreach ($src->query('SELECT * FROM GradeRecords')->fetchAll() as $gr) {
+                    $srcSid = (int)($gr['StructureId'] ?? 0);
+                    if (!isset($gsMap[$srcSid])) continue;
+                    $upGr->execute([
+                        ':stid' => $gsMap[$srcSid],
+                        ':sid'  => (string)($gr['StudentId'] ?? ''),
+                        ':c1'   => (float)($gr['SCollect1'] ?? 0),
+                        ':m'    => (float)($gr['SMidterm'] ?? 0),
+                        ':c2'   => (float)($gr['SCollect2'] ?? 0),
+                        ':f'    => (float)($gr['SFinal'] ?? 0),
+                        ':tot'  => (float)($gr['TotalScore'] ?? 0),
+                        ':g'    => (string)($gr['GradeCode'] ?? '0'),
+                        ':sp'   => (string)($gr['SpecialStatus'] ?? ''),
+                        ':nt'   => (string)($gr['Note'] ?? ''),
+                        ':up'   => (string)($gr['UpdatedAt'] ?? $now),
+                    ]);
+                }
+            }
+        }
+
         // 8. Record import log
         $logStmt = $dst->prepare('
             INSERT INTO import_logs (file_name, imported_by, projects_count, subjects_count, students_count, results_count, imported_at)

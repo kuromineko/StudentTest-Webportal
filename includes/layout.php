@@ -241,14 +241,16 @@ function render_admin_layout_start(string $pageTitle, string $activeMenu): void
                     ],
                 ],
                 [
-                    'title' => 'หมวด 5 : ตั้งค่าระบบ & คู่มือ',
+                    'title' => 'หมวด 5 : เลื่อนชั้น สำรองข้อมูล & ตั้งค่า',
                     'icon'  => 'settings',
-                    'keys'  => ['settings', 'about'],
+                    'keys'  => ['promote', 'backup', 'settings', 'about'],
                     'items' => [
-                        ['key' => 'settings', 'href' => 'settings.php',             'icon' => 'settings', 'label' => 'ตั้งค่าหน้าเว็บ ธีมสี & ผู้ลงนาม'],
-                        ['key' => 'about',    'href' => 'about.php',                'icon' => 'info',     'label' => 'เกี่ยวกับระบบ & ผู้พัฒนา'],
-                        ['key' => 'guide',    'href' => '../guide.php?role=admin',  'icon' => 'book',     'label' => 'คู่มือฝ่ายวิชาการ', 'blank' => true],
-                        ['key' => 'home',     'href' => '../index.php',             'icon' => 'external', 'label' => 'เปิดดูหน้าเว็บไซต์จริง', 'blank' => true],
+                        ['key' => 'promote',  'href' => 'promote.php',             'icon' => 'trend',    'label' => 'เลื่อนชั้นปีการศึกษา / จบชั้น'],
+                        ['key' => 'backup',   'href' => 'backup.php',              'icon' => 'database', 'label' => 'สำรอง & กู้คืนข้อมูล (Backup)'],
+                        ['key' => 'settings', 'href' => 'settings.php',            'icon' => 'settings', 'label' => 'ตั้งค่าหน้าเว็บ ธีมสี & ผู้ลงนาม'],
+                        ['key' => 'about',    'href' => 'about.php',               'icon' => 'info',     'label' => 'เกี่ยวกับระบบ & ผู้พัฒนา'],
+                        ['key' => 'guide',    'href' => '../guide.php?role=admin', 'icon' => 'book',     'label' => 'คู่มือฝ่ายวิชาการ', 'blank' => true],
+                        ['key' => 'home',     'href' => '../index.php',            'icon' => 'external', 'label' => 'เปิดดูหน้าเว็บไซต์จริง', 'blank' => true],
                     ],
                 ],
             ];

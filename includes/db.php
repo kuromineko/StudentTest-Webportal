@@ -79,9 +79,13 @@ function default_portal_settings(): array
     ];
 }
 
-function db(): PDO
+function db(bool $closeConnection = false): ?PDO
 {
     static $pdo = null;
+    if ($closeConnection) {
+        $pdo = null;
+        return null;
+    }
     if ($pdo instanceof PDO) {
         return $pdo;
     }
@@ -111,7 +115,7 @@ function db(): PDO
     $pdo->exec('PRAGMA foreign_keys = ON;');
 
     // Run schema migration ONLY when schema version changes (avoids write-locks on every read request!)
-    $targetVersion = 5;
+    $targetVersion = 6;
     $curVersion = (int)$pdo->query('PRAGMA user_version;')->fetchColumn();
     if ($curVersion < $targetVersion) {
         init_portal_schema($pdo);
@@ -119,6 +123,12 @@ function db(): PDO
     }
 
     return $pdo;
+}
+
+function db_close(): void
+{
+    db(true);
+    gc_collect_cycles();
 }
 
 function init_portal_schema(PDO $pdo): void
@@ -397,6 +407,18 @@ function init_portal_schema(PDO $pdo): void
         );
 
         CREATE INDEX IF NOT EXISTS idx_rate_limits_lock ON security_rate_limits(locked_until);
+
+        CREATE TABLE IF NOT EXISTS promotion_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            academic_year TEXT NOT NULL DEFAULT '',
+            moved_count INTEGER NOT NULL DEFAULT 0,
+            graduated_count INTEGER NOT NULL DEFAULT 0,
+            excluded_count INTEGER NOT NULL DEFAULT 0,
+            summary_text TEXT NOT NULL DEFAULT '',
+            backup_file TEXT NOT NULL DEFAULT '',
+            performed_by TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
 
         CREATE TABLE IF NOT EXISTS printed_documents (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
