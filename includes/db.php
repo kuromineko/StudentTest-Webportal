@@ -115,7 +115,7 @@ function db(bool $closeConnection = false): ?PDO
     $pdo->exec('PRAGMA foreign_keys = ON;');
 
     // Run schema migration ONLY when schema version changes (avoids write-locks on every read request!)
-    $targetVersion = 9;
+    $targetVersion = 10;
     $curVersion = (int)$pdo->query('PRAGMA user_version;')->fetchColumn();
     if ($curVersion < $targetVersion) {
         init_portal_schema($pdo);
@@ -429,6 +429,34 @@ function init_portal_schema(PDO $pdo): void
         );
 
         CREATE INDEX IF NOT EXISTS idx_grade_records_student ON grade_records(student_id);
+
+        CREATE TABLE IF NOT EXISTS grade_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            structure_id INTEGER NOT NULL,
+            slot_key TEXT NOT NULL DEFAULT 'collect1',
+            title TEXT NOT NULL,
+            max_score REAL NOT NULL DEFAULT 10,
+            source_project_id INTEGER NOT NULL DEFAULT 0,
+            show_to_student INTEGER NOT NULL DEFAULT 1,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (structure_id) REFERENCES grade_structures(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS grade_item_scores (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            item_id INTEGER NOT NULL,
+            student_id TEXT NOT NULL,
+            raw_score REAL,
+            note TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL,
+            UNIQUE(item_id, student_id),
+            FOREIGN KEY (item_id) REFERENCES grade_items(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_gitem_struct ON grade_items(structure_id, slot_key);
+        CREATE INDEX IF NOT EXISTS idx_giscore_item ON grade_item_scores(item_id);
+        CREATE INDEX IF NOT EXISTS idx_giscore_stu ON grade_item_scores(student_id);
 
         CREATE TABLE IF NOT EXISTS security_rate_limits (
             scope TEXT NOT NULL,

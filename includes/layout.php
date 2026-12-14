@@ -391,9 +391,10 @@ function render_teacher_layout_start(string $pageTitle, string $activeMenu, ?arr
                 [
                     'title' => 'หมวด 2 : เก็บคะแนน & ตัดเกรด (ปพ.5)',
                     'icon'  => 'grade',
-                    'keys'  => ['gradebook'],
+                    'keys'  => ['assignments', 'gradebook'],
                     'items' => [
-                        ['key' => 'gradebook',       'href' => 'gradebook.php' . $teachParam,       'icon' => 'grade', 'label' => 'โครงสร้างคะแนน กรอกคะแนน & ตัดเกรด'],
+                        ['key' => 'assignments',     'href' => 'assignments.php' . $teachParam,     'icon' => 'edit',  'label' => 'เก็บคะแนนรายชิ้นงาน (เฉลี่ยอัตโนมัติ)'],
+                        ['key' => 'gradebook',       'href' => 'gradebook.php' . $teachParam,       'icon' => 'grade', 'label' => 'โครงสร้างคะแนน & ตัดเกรด (ปพ.5)'],
                         ['key' => 'gradebook_print', 'href' => 'gradebook_print.php' . $teachParam, 'icon' => 'print', 'label' => 'พิมพ์แบบบันทึกผลการเรียน (ปพ.5)', 'blank' => true],
                     ],
                 ],

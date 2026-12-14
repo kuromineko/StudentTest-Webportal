@@ -29,17 +29,60 @@ foreach ($scAllStmt->fetchAll() as $scRow) {
     }
 }
 
-$totalSubj   = count($assigned);
-$totalQ      = 0;
-$totalKeyed  = 0;
-$totalGraded = 0;
+$totalSubj    = count($assigned);
+$totalQuiz    = 0;
+$totalCentral = 0;
+$totalGraded  = 0;
 foreach ($assigned as $a) {
-    $totalQ += (int)$a['question_count'];
-    if ((int)$a['key_sets_count'] > 0) {
-        $totalKeyed++;
+    if ((string)($a['project_scope'] ?? 'central') === 'quiz') {
+        $totalQuiz++;
+    } else {
+        $totalCentral++;
     }
     $totalGraded += (int)$a['graded_count'];
 }
+
+// สถิติงานสอนครบวงจร (คะแนนเก็บรายชิ้นงาน, เวลาเรียน, สมุดเกรด ปพ.5)
+$tCodeNow = (string)$teacher['teacher_code'];
+$myItemCntStmt = $pdo->prepare('
+    SELECT COUNT(*)
+    FROM grade_items gi
+    INNER JOIN grade_structures gs ON gs.id = gi.structure_id
+    WHERE LOWER(gs.teacher_code) = LOWER(:tc)
+');
+$myItemCntStmt->execute([':tc' => $tCodeNow]);
+$myGradeItemsTotal = (int)$myItemCntStmt->fetchColumn();
+
+$myItemBySubj = [];
+$myItemMapStmt = $pdo->prepare('
+    SELECT gs.subject_code, gs.class_level, COUNT(gi.id) AS cnt
+    FROM grade_items gi
+    INNER JOIN grade_structures gs ON gs.id = gi.structure_id
+    WHERE LOWER(gs.teacher_code) = LOWER(:tc)
+    GROUP BY gs.subject_code, gs.class_level
+');
+$myItemMapStmt->execute([':tc' => $tCodeNow]);
+foreach ($myItemMapStmt->fetchAll() as $ir) {
+    $myItemBySubj[strtolower((string)$ir['subject_code'] . '|' . (string)$ir['class_level'])] = (int)$ir['cnt'];
+}
+
+$myAttSessionsStmt = $pdo->prepare("
+    SELECT COUNT(DISTINCT subject_code || '|' || attend_date || '|' || period_no)
+    FROM attendance_records
+    WHERE LOWER(recorded_by) = LOWER(:tc)
+");
+$myAttSessionsStmt->execute([':tc' => $tCodeNow]);
+$myAttSessions = (int)$myAttSessionsStmt->fetchColumn();
+
+$myGradeStructStmt = $pdo->prepare('
+    SELECT COUNT(*) AS tot, SUM(CASE WHEN is_published = 1 THEN 1 ELSE 0 END) AS pub
+    FROM grade_structures
+    WHERE LOWER(teacher_code) = LOWER(:tc)
+');
+$myGradeStructStmt->execute([':tc' => $tCodeNow]);
+$myGradeStructRow  = $myGradeStructStmt->fetch() ?: ['tot' => 0, 'pub' => 0];
+$myGradeStructTot  = (int)($myGradeStructRow['tot'] ?? 0);
+$myGradeStructPub  = (int)($myGradeStructRow['pub'] ?? 0);
 
 // ประกาศจากฝ่ายวิชาการถึงครูผู้สอน
 $adminNotices = $pdo->query("
@@ -62,29 +105,29 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
     <div class="stat-card">
         <div class="stat-icon green"><?= svg_icon('book', 24) ?></div>
         <div>
-            <div class="stat-value"><?= number_format($totalSubj) ?></div>
-            <div class="stat-label">รายวิชาที่ได้รับมอบหมาย</div>
+            <div class="stat-value"><?= number_format(count($regCourses)) ?></div>
+            <div class="stat-label">ห้องเรียนที่รับผิดชอบสอน<?= $myWeeklyPeriods > 0 ? ' · ' . $myWeeklyPeriods . ' คาบ/สัปดาห์' : '' ?></div>
         </div>
     </div>
     <div class="stat-card">
-        <div class="stat-icon blue"><?= svg_icon('clipboard', 24) ?></div>
+        <div class="stat-icon blue"><?= svg_icon('edit', 24) ?></div>
         <div>
-            <div class="stat-value"><?= number_format($totalQ) ?></div>
-            <div class="stat-label">จำนวนข้อสอบในคลังรวม</div>
+            <div class="stat-value"><?= number_format($myGradeItemsTotal) ?></div>
+            <div class="stat-label">ช่องเก็บคะแนนรายชิ้นงาน · เช็คชื่อ <?= number_format($myAttSessions) ?> คาบ</div>
         </div>
     </div>
     <div class="stat-card">
-        <div class="stat-icon gold"><?= svg_icon('shuffle', 24) ?></div>
+        <div class="stat-icon gold"><?= svg_icon('grade', 24) ?></div>
         <div>
-            <div class="stat-value"><?= number_format($totalKeyed) ?> / <?= number_format($totalSubj) ?></div>
-            <div class="stat-label">วิชาที่มีเฉลยพร้อมตรวจ OMR</div>
+            <div class="stat-value"><?= number_format($myGradeStructTot) ?></div>
+            <div class="stat-label">สมุดเกรด ปพ.5 (อนุมัติแล้ว <?= number_format($myGradeStructPub) ?> วิชา)</div>
         </div>
     </div>
     <div class="stat-card">
-        <div class="stat-icon"><?= svg_icon('award', 24) ?></div>
+        <div class="stat-icon"><?= svg_icon('clipboard', 24) ?></div>
         <div>
-            <div class="stat-value"><?= number_format($totalGraded) ?></div>
-            <div class="stat-label">กระดาษคำตอบที่ตรวจบันทึกแล้ว</div>
+            <div class="stat-value"><?= number_format($totalQuiz) ?> / <?= number_format($totalCentral) ?></div>
+            <div class="stat-label">ข้อสอบย่อย / สอบกลาง · ตรวจ OMR <?= number_format($totalGraded) ?> คน</div>
         </div>
     </div>
 </div>
@@ -130,7 +173,7 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
                     <th>รายวิชา / ภาคเรียน</th>
                     <th class="text-center" style="width:120px;">ชั้น / ห้องเรียน</th>
                     <th class="text-center" style="width:90px;">หน่วยกิต</th>
-                    <th class="text-center">เครื่องมือการสอน (เช็คชื่อ / ปพ.5 / รายชื่อ)</th>
+                    <th class="text-center">เครื่องมือการสอน (เช็คชื่อ / คะแนนเก็บ / ปพ.5 / ข้อสอบ)</th>
                 </tr>
             </thead>
             <tbody>
@@ -138,6 +181,7 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
                     <?php
                     $rcId  = (int)$rc['id'];
                     $rcRmQ = (string)$rc['room'] !== '' ? '&room=' . rawurlencode((string)$rc['room']) : '';
+                    $rcItemCnt = $myItemBySubj[strtolower((string)$rc['subject_code'] . '|' . (string)$rc['class_level'])] ?? 0;
                     ?>
                     <tr>
                         <td><span class="badge badge-fair" style="white-space:normal; text-align:left;"><?= e($rc['display_group_name']) ?></span></td>
@@ -146,6 +190,7 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
                             <div style="font-size:12px; color:var(--text-muted);">
                                 ภาคเรียน <?= e($rc['semester']) ?>/<?= e($rc['academic_year']) ?> · <?= e($rc['subject_type'] ?: 'พื้นฐาน') ?>
                                 <?= (string)$rc['classroom'] !== '' ? ' · ' . e($rc['classroom']) : '' ?>
+                                <?= $rcItemCnt > 0 ? ' · <strong style="color:var(--primary);">คะแนนเก็บ ' . $rcItemCnt . ' ชิ้น</strong>' : '' ?>
                             </div>
                         </td>
                         <td class="text-center">
@@ -158,13 +203,16 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
                                 <a href="attendance.php?reg_id=<?= $rcId . $rcRmQ ?>" class="btn btn-secondary btn-sm">
                                     <?= svg_icon('check_circle', 13) ?> เช็คชื่อ
                                 </a>
+                                <a href="assignments.php?reg_id=<?= $rcId . $rcRmQ ?>" class="btn btn-warning btn-sm" title="เก็บคะแนนรายชิ้นงาน ก่อน-หลังกลางภาค และเฉลี่ยปรับสเกลลง ปพ.5 อัตโนมัติ">
+                                    <?= svg_icon('edit', 13) ?> คะแนนเก็บ<?= $rcItemCnt > 0 ? ' (' . $rcItemCnt . ')' : '' ?>
+                                </a>
                                 <a href="gradebook.php?reg_id=<?= $rcId . $rcRmQ ?>" class="btn btn-primary btn-sm">
                                     <?= svg_icon('grade', 13) ?> สมุดเกรด ปพ.5
                                 </a>
                                 <a href="roster_print.php?reg_id=<?= $rcId . $rcRmQ ?>" target="_blank" class="btn btn-secondary btn-sm">
                                     <?= svg_icon('list', 13) ?> พิมพ์รายชื่อ
                                 </a>
-                                <a href="exam_submit.php?reg_id=<?= $rcId ?>" class="btn btn-success btn-sm" title="เปิดชุดข้อสอบ กำหนดจำนวนข้อ และส่งให้ฝ่ายวิชาการ">
+                                <a href="exam_submit.php?reg_id=<?= $rcId ?>" class="btn btn-success btn-sm" title="ออกข้อสอบย่อย หรือส่งข้อสอบกลางให้ฝ่ายวิชาการ">
                                     <?= svg_icon('send', 13) ?> ออกข้อสอบ
                                 </a>
                             </div>

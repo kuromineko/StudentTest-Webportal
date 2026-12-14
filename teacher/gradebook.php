@@ -81,7 +81,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ':cr' => $credits, ':w1' => $w1, ':w2' => $w2, ':w3' => $w3, ':w4' => $w4,
             ':l1' => $l1, ':l2' => $l2, ':l3' => $l3, ':l4' => $l4, ':t' => $now, ':id' => $structId,
         ]);
-        set_flash('success', "บันทึกโครงสร้างคะแนน ({$w1}:{$w2}:{$w3}:{$w4} = 100 คะแนน · {$credits} หน่วยกิต) เรียบร้อยแล้ว");
+        // คำนวณเฉลี่ยคะแนนเก็บรายชิ้นงานทุกช่วงให้ปรับสเกลตรงตามน้ำหนักโครงสร้างใหม่ทันที
+        $reSync = sync_grade_items_to_records($structId);
+        $syncNote = !empty($reSync['synced_slots']) ? ' และปรับสเกลคะแนนเก็บรายชิ้นงานให้ตรงโครงสร้างใหม่โดยอัตโนมัติแล้ว' : '';
+        set_flash('success', "บันทึกโครงสร้างคะแนน ({$w1}:{$w2}:{$w3}:{$w4} = 100 คะแนน · {$credits} หน่วยกิต){$syncNote}");
         redirect($backUrl);
     } elseif ($action === 'pull_omr') {
         $srcProjId  = (int)($_POST['omr_project_id'] ?? 0);
@@ -265,6 +268,18 @@ $omrProjectsStmt = $pdo->prepare("
 $omrProjectsStmt->execute([':sc' => $subjectCode]);
 $omrProjects = $omrProjectsStmt->fetchAll();
 
+// สรุปจำนวนชิ้นงานเก็บคะแนนย่อยแยกตามช่วง (สำหรับลิงก์ไปกรอกคะแนนเก็บรายชิ้นงาน)
+$slotItemCounts = ['collect1' => 0, 'midterm' => 0, 'collect2' => 0, 'final' => 0];
+$siStmt = $pdo->prepare('SELECT slot_key, COUNT(*) AS cnt FROM grade_items WHERE structure_id = :sid GROUP BY slot_key');
+$siStmt->execute([':sid' => $structId]);
+foreach ($siStmt->fetchAll() as $sir) {
+    $sk = (string)$sir['slot_key'];
+    if (isset($slotItemCounts[$sk])) {
+        $slotItemCounts[$sk] = (int)$sir['cnt'];
+    }
+}
+$assignBaseUrl = 'assignments.php?' . ($esId < 0 ? ('reg_id=' . abs($esId)) : ('es_id=' . $esId)) . ($roomFilter !== '' ? '&room=' . rawurlencode($roomFilter) : '');
+
 // สรุปจำนวนแต่ละเกรด
 $gradeDist = ['4' => 0, '3.5' => 0, '3' => 0, '2.5' => 0, '2' => 0, '1.5' => 0, '1' => 0, '0' => 0, 'ร' => 0, 'มส.' => 0];
 foreach ($students as $st) {
@@ -446,10 +461,14 @@ render_teacher_layout_start('เก็บคะแนน กรอกคะแ�
 
 <!-- ตารางกรอกคะแนนและตัดเกรดอัตโนมัติแบบเรียลไทม์ -->
 <div class="card">
-    <div class="card-header">
-        <h2><?= svg_icon('grade', 18) ?> ตารางกรอกคะแนนเก็บ-สอบ และตัดเกรดอัตโนมัติ (<?= count($students) ?> คน)</h2>
-        <span style="font-size:12.5px; color:var(--text-muted);">พิมพ์ตัวเลขแล้วระบบรวมคะแนนและคำนวณเกรดให้ทันที</span>
-    </div>
+        <div class="card-header">
+            <h2><?= svg_icon('grade', 18) ?> ตารางกรอกคะแนนเก็บ-สอบ และตัดเกรดอัตโนมัติ (<?= count($students) ?> คน)</h2>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                <a href="<?= e($assignBaseUrl) ?>&slot=collect1" class="btn btn-warning btn-sm">
+                    <?= svg_icon('edit', 14) ?> กรอกคะแนนเก็บรายชิ้นงาน (เฉลี่ยลงโครงสร้างอัตโนมัติ)
+                </a>
+            </div>
+        </div>
 
     <form method="post" action="gradebook.php?es_id=<?= $esId ?>&room=<?= rawurlencode($roomFilter) ?>">
         <?= csrf_field() ?>
@@ -462,10 +481,26 @@ render_teacher_layout_start('เก็บคะแนน กรอกคะแ�
                         <th style="width:98px;">รหัส</th>
                         <th>ชื่อ - นามสกุล</th>
                         <th class="text-center" style="width:68px;">ห้อง</th>
-                        <th class="text-center" style="width:92px;"><?= e($structure['label_c1']) ?><br><span style="font-size:11px;">(<?= format_score_num((float)$structure['w_collect1']) ?>)</span></th>
-                        <th class="text-center" style="width:92px;"><?= e($structure['label_mid']) ?><br><span style="font-size:11px;">(<?= format_score_num((float)$structure['w_midterm']) ?>)</span></th>
-                        <th class="text-center" style="width:92px;"><?= e($structure['label_c2']) ?><br><span style="font-size:11px;">(<?= format_score_num((float)$structure['w_collect2']) ?>)</span></th>
-                        <th class="text-center" style="width:92px;"><?= e($structure['label_fin']) ?><br><span style="font-size:11px;">(<?= format_score_num((float)$structure['w_final']) ?>)</span></th>
+                        <th class="text-center" style="width:98px;">
+                            <?= e($structure['label_c1']) ?><br>
+                            <span style="font-size:11px;">(<?= format_score_num((float)$structure['w_collect1']) ?>)</span>
+                            <div><a href="<?= e($assignBaseUrl) ?>&slot=collect1" style="font-size:10.5px; color:var(--secondary); text-decoration:underline;"><?= $slotItemCounts['collect1'] > 0 ? $slotItemCounts['collect1'] . ' ชิ้นงาน' : '+ ชิ้นงาน' ?></a></div>
+                        </th>
+                        <th class="text-center" style="width:98px;">
+                            <?= e($structure['label_mid']) ?><br>
+                            <span style="font-size:11px;">(<?= format_score_num((float)$structure['w_midterm']) ?>)</span>
+                            <div><a href="<?= e($assignBaseUrl) ?>&slot=midterm" style="font-size:10.5px; color:var(--secondary); text-decoration:underline;"><?= $slotItemCounts['midterm'] > 0 ? $slotItemCounts['midterm'] . ' ชิ้นงาน' : '+ ชิ้นงาน' ?></a></div>
+                        </th>
+                        <th class="text-center" style="width:98px;">
+                            <?= e($structure['label_c2']) ?><br>
+                            <span style="font-size:11px;">(<?= format_score_num((float)$structure['w_collect2']) ?>)</span>
+                            <div><a href="<?= e($assignBaseUrl) ?>&slot=collect2" style="font-size:10.5px; color:var(--secondary); text-decoration:underline;"><?= $slotItemCounts['collect2'] > 0 ? $slotItemCounts['collect2'] . ' ชิ้นงาน' : '+ ชิ้นงาน' ?></a></div>
+                        </th>
+                        <th class="text-center" style="width:98px;">
+                            <?= e($structure['label_fin']) ?><br>
+                            <span style="font-size:11px;">(<?= format_score_num((float)$structure['w_final']) ?>)</span>
+                            <div><a href="<?= e($assignBaseUrl) ?>&slot=final" style="font-size:10.5px; color:var(--secondary); text-decoration:underline;"><?= $slotItemCounts['final'] > 0 ? $slotItemCounts['final'] . ' ชิ้นงาน' : '+ ชิ้นงาน' ?></a></div>
+                        </th>
                         <th class="text-center" style="width:76px;">รวม<br><span style="font-size:11px;">(100)</span></th>
                         <th class="text-center" style="width:74px;">เกรด</th>
                         <th class="text-center" style="width:86px;">สถานะพิเศษ</th>
@@ -503,16 +538,16 @@ render_teacher_layout_start('เก็บคะแนน กรอกคะแ�
                                 </td>
                                 <td class="text-center"><?= e($st['level']) ?><?= $st['room'] !== '' ? '/' . e($st['room']) : '' ?></td>
                                 <td class="text-center">
-                                    <input type="number" name="g[<?= e($sid) ?>][c1]" class="form-control gb-inp" style="padding:4px 6px; text-align:center;" step="0.5" min="0" max="<?= (float)$structure['w_collect1'] ?>" value="<?= e(format_score_num($s1)) ?>">
+                                    <input type="number" name="g[<?= e($sid) ?>][c1]" class="form-control gb-inp" style="padding:4px 6px; text-align:center;" step="any" min="0" max="<?= (float)$structure['w_collect1'] ?>" value="<?= e(format_score_num($s1)) ?>">
                                 </td>
                                 <td class="text-center">
-                                    <input type="number" name="g[<?= e($sid) ?>][mid]" class="form-control gb-inp" style="padding:4px 6px; text-align:center;" step="0.5" min="0" max="<?= (float)$structure['w_midterm'] ?>" value="<?= e(format_score_num($s2)) ?>">
+                                    <input type="number" name="g[<?= e($sid) ?>][mid]" class="form-control gb-inp" style="padding:4px 6px; text-align:center;" step="any" min="0" max="<?= (float)$structure['w_midterm'] ?>" value="<?= e(format_score_num($s2)) ?>">
                                 </td>
                                 <td class="text-center">
-                                    <input type="number" name="g[<?= e($sid) ?>][c2]" class="form-control gb-inp" style="padding:4px 6px; text-align:center;" step="0.5" min="0" max="<?= (float)$structure['w_collect2'] ?>" value="<?= e(format_score_num($s3)) ?>">
+                                    <input type="number" name="g[<?= e($sid) ?>][c2]" class="form-control gb-inp" style="padding:4px 6px; text-align:center;" step="any" min="0" max="<?= (float)$structure['w_collect2'] ?>" value="<?= e(format_score_num($s3)) ?>">
                                 </td>
                                 <td class="text-center">
-                                    <input type="number" name="g[<?= e($sid) ?>][fin]" class="form-control gb-inp" style="padding:4px 6px; text-align:center;" step="0.5" min="0" max="<?= (float)$structure['w_final'] ?>" value="<?= e(format_score_num($s4)) ?>">
+                                    <input type="number" name="g[<?= e($sid) ?>][fin]" class="form-control gb-inp" style="padding:4px 6px; text-align:center;" step="any" min="0" max="<?= (float)$structure['w_final'] ?>" value="<?= e(format_score_num($s4)) ?>">
                                 </td>
                                 <td class="text-center"><strong class="gb-tot" style="font-size:15px; color:var(--primary);"><?= format_score_num($tot) ?></strong></td>
                                 <td class="text-center"><span class="badge gb-grade <?= thai_grade_badge_class($gr) ?>" style="font-size:13.5px;"><?= e($gr) ?></span></td>

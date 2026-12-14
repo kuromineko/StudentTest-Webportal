@@ -715,3 +715,158 @@ function resolve_teacher_teaching_course(int $esId, int $regId, array $teacher):
     return $courses[0];
 }
 
+/**
+ * Recalculate scaled scores from granular formative score items (grade_items + grade_item_scores)
+ * into grade_records using the exact structure weight defined in grade_structures:
+ *   scaled = (SUM(raw_score) / SUM(item.max_score)) * structure_weight
+ * Only slots that actually have grade_items are synced so manual scores in other slots remain intact.
+ */
+function sync_grade_items_to_records(int $structureId, ?string $onlySlot = null): array
+{
+    $pdo = db();
+    $stStmt = $pdo->prepare('SELECT * FROM grade_structures WHERE id = :id LIMIT 1');
+    $stStmt->execute([':id' => $structureId]);
+    $struct = $stStmt->fetch();
+    if (!$struct) {
+        return ['synced_slots' => [], 'students_updated' => 0];
+    }
+
+    $slotMap = [
+        'collect1' => ['col' => 's_collect1', 'weight' => (float)$struct['w_collect1']],
+        'midterm'  => ['col' => 's_midterm',  'weight' => (float)$struct['w_midterm']],
+        'collect2' => ['col' => 's_collect2', 'weight' => (float)$struct['w_collect2']],
+        'final'    => ['col' => 's_final',    'weight' => (float)$struct['w_final']],
+    ];
+
+    $slotsToProcess = ($onlySlot !== null && isset($slotMap[$onlySlot]))
+        ? [$onlySlot]
+        : array_keys($slotMap);
+
+    // Fetch all students in this class level + any student already present in grade_records / grade_item_scores
+    $classLevel = (string)$struct['class_level'];
+    $stuIds = [];
+    $sStmt = $pdo->prepare("SELECT student_id FROM students WHERE (:lv = '' OR level = :lv2)");
+    $sStmt->execute([':lv' => $classLevel, ':lv2' => $classLevel]);
+    foreach ($sStmt->fetchAll(PDO::FETCH_COLUMN) as $sid) {
+        $stuIds[(string)$sid] = true;
+    }
+
+    $existingRecs = [];
+    $rStmt = $pdo->prepare('SELECT * FROM grade_records WHERE structure_id = :id');
+    $rStmt->execute([':id' => $structureId]);
+    foreach ($rStmt->fetchAll() as $rr) {
+        $sid = (string)$rr['student_id'];
+        $existingRecs[$sid] = $rr;
+        $stuIds[$sid] = true;
+    }
+
+    $syncedSlots = [];
+    $slotComputedByStu = []; // $slotComputedByStu[$sid][$col] = scaledFloat
+
+    foreach ($slotsToProcess as $sk) {
+        $iStmt = $pdo->prepare('SELECT id, max_score FROM grade_items WHERE structure_id = :sid AND slot_key = :sk ORDER BY sort_order ASC, id ASC');
+        $iStmt->execute([':sid' => $structureId, ':sk' => $sk]);
+        $items = $iStmt->fetchAll();
+        if (empty($items)) {
+            continue;
+        }
+
+        $rawMaxSum = 0.0;
+        $itemMaxMap = [];
+        foreach ($items as $it) {
+            $mx = max(0.0, (float)$it['max_score']);
+            $itemMaxMap[(int)$it['id']] = $mx;
+            $rawMaxSum += $mx;
+        }
+
+        // Load all raw scores for items in this slot
+        $itemIds = array_keys($itemMaxMap);
+        $ph      = implode(',', array_fill(0, count($itemIds), '?'));
+        $scStmt  = $pdo->prepare("SELECT item_id, student_id, raw_score FROM grade_item_scores WHERE item_id IN ({$ph})");
+        $scStmt->execute($itemIds);
+        $earnedByStu = [];
+        foreach ($scStmt->fetchAll() as $scRow) {
+            $sid = (string)$scRow['student_id'];
+            $stuIds[$sid] = true;
+            if ($scRow['raw_score'] !== null && $scRow['raw_score'] !== '') {
+                $iid = (int)$scRow['item_id'];
+                $v   = max(0.0, min($itemMaxMap[$iid] ?? 9999.0, (float)$scRow['raw_score']));
+                $earnedByStu[$sid] = ($earnedByStu[$sid] ?? 0.0) + $v;
+            }
+        }
+
+        $weight = max(0.0, $slotMap[$sk]['weight']);
+        $col    = $slotMap[$sk]['col'];
+        foreach (array_keys($stuIds) as $sid) {
+            $earned = (float)($earnedByStu[$sid] ?? 0.0);
+            $scaled = ($rawMaxSum > 0.0 && $weight > 0.0)
+                ? round(min($weight, max(0.0, ($earned / $rawMaxSum) * $weight)), 2)
+                : 0.0;
+            $slotComputedByStu[$sid][$col] = $scaled;
+        }
+        $syncedSlots[] = $sk;
+    }
+
+    if (empty($syncedSlots) || empty($slotComputedByStu)) {
+        return ['synced_slots' => $syncedSlots, 'students_updated' => 0];
+    }
+
+    $now = date('Y-m-d H:i:s');
+    $upsert = $pdo->prepare('
+        INSERT INTO grade_records (structure_id, student_id, s_collect1, s_midterm, s_collect2, s_final, total_score, grade_code, special_status, note, updated_at)
+        VALUES (:id, :st, :s1, :s2, :s3, :s4, :tot, :gr, :sp, :nt, :t)
+        ON CONFLICT(structure_id, student_id) DO UPDATE SET
+            s_collect1     = excluded.s_collect1,
+            s_midterm      = excluded.s_midterm,
+            s_collect2     = excluded.s_collect2,
+            s_final        = excluded.s_final,
+            total_score    = excluded.total_score,
+            grade_code     = excluded.grade_code,
+            updated_at     = excluded.updated_at
+    ');
+
+    $updatedCnt = 0;
+    $inTx = $pdo->inTransaction();
+    if (!$inTx) {
+        $pdo->beginTransaction();
+    }
+    try {
+        foreach ($slotComputedByStu as $sid => $cols) {
+            $cur = $existingRecs[$sid] ?? null;
+            $s1  = array_key_exists('s_collect1', $cols) ? $cols['s_collect1'] : ($cur ? (float)$cur['s_collect1'] : 0.0);
+            $s2  = array_key_exists('s_midterm',  $cols) ? $cols['s_midterm']  : ($cur ? (float)$cur['s_midterm']  : 0.0);
+            $s3  = array_key_exists('s_collect2', $cols) ? $cols['s_collect2'] : ($cur ? (float)$cur['s_collect2'] : 0.0);
+            $s4  = array_key_exists('s_final',    $cols) ? $cols['s_final']    : ($cur ? (float)$cur['s_final']    : 0.0);
+            $sp  = $cur ? (string)$cur['special_status'] : '';
+            $nt  = $cur ? (string)$cur['note'] : '';
+            $tot = round($s1 + $s2 + $s3 + $s4, 2);
+            $gr  = compute_thai_grade($tot, $sp);
+
+            $upsert->execute([
+                ':id'  => $structureId,
+                ':st'  => $sid,
+                ':s1'  => $s1,
+                ':s2'  => $s2,
+                ':s3'  => $s3,
+                ':s4'  => $s4,
+                ':tot' => $tot,
+                ':gr'  => $gr,
+                ':sp'  => $sp,
+                ':nt'  => $nt,
+                ':t'   => $now,
+            ]);
+            $updatedCnt++;
+        }
+        if (!$inTx) {
+            $pdo->commit();
+        }
+    } catch (Throwable $ex) {
+        if (!$inTx) {
+            $pdo->rollBack();
+        }
+        throw $ex;
+    }
+
+    return ['synced_slots' => $syncedSlots, 'students_updated' => $updatedCnt];
+}
+

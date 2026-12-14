@@ -330,6 +330,70 @@ foreach ($studentRegisteredCourses as $src) {
     $stuRegTotalCredits += (float)$src['credits'];
 }
 
+// ดึงรายละเอียดคะแนนเก็บรายชิ้นงานของนักเรียน (เฉพาะรายการที่ครูเปิด show_to_student = 1) พร้อมคำนวณเฉลี่ยตามโครงสร้าง
+$stuFormativeBySubj = [];
+$stuFormativeTotal  = 0;
+$stuMissingItems    = 0;
+$fiStmt = $pdo->prepare("
+    SELECT gi.id AS item_id, gi.structure_id, gi.slot_key, gi.title, gi.max_score,
+           gs.subject_code, gs.subject_name, gs.teacher_name, gs.semester, gs.academic_year,
+           gs.w_collect1, gs.w_midterm, gs.w_collect2, gs.w_final,
+           gs.label_c1, gs.label_mid, gs.label_c2, gs.label_fin,
+           gis.raw_score, gis.updated_at AS scored_at
+    FROM grade_items gi
+    INNER JOIN grade_structures gs ON gs.id = gi.structure_id
+    LEFT JOIN grade_item_scores gis ON gis.item_id = gi.id AND gis.student_id = :sid
+    WHERE gi.show_to_student = 1
+      AND gs.semester = :sem
+      AND gs.academic_year = :yr
+      AND (gs.class_level = '' OR gs.class_level = :lvl)
+    ORDER BY gs.subject_code ASC,
+             CASE gi.slot_key WHEN 'collect1' THEN 1 WHEN 'midterm' THEN 2 WHEN 'collect2' THEN 3 ELSE 4 END ASC,
+             gi.sort_order ASC, gi.id ASC
+");
+$fiStmt->execute([':sid' => $studentId, ':sem' => $gSem, ':yr' => $gYear, ':lvl' => $studentLvl]);
+foreach ($fiStmt->fetchAll() as $fr) {
+    $scKey = (string)$fr['subject_code'];
+    $sk    = (string)$fr['slot_key'];
+    if (!isset($stuFormativeBySubj[$scKey])) {
+        $stuFormativeBySubj[$scKey] = [
+            'subject_code' => $scKey,
+            'subject_name' => (string)$fr['subject_name'],
+            'teacher_name' => (string)$fr['teacher_name'],
+            'slots'        => [],
+        ];
+    }
+    if (!isset($stuFormativeBySubj[$scKey]['slots'][$sk])) {
+        $lblMap = [
+            'collect1' => [(string)$fr['label_c1'],  (float)$fr['w_collect1']],
+            'midterm'  => [(string)$fr['label_mid'], (float)$fr['w_midterm']],
+            'collect2' => [(string)$fr['label_c2'],  (float)$fr['w_collect2']],
+            'final'    => [(string)$fr['label_fin'], (float)$fr['w_final']],
+        ];
+        $stuFormativeBySubj[$scKey]['slots'][$sk] = [
+            'label'   => $lblMap[$sk][0] ?? $sk,
+            'weight'  => $lblMap[$sk][1] ?? 0.0,
+            'raw_sum' => 0.0,
+            'raw_max' => 0.0,
+            'items'   => [],
+        ];
+    }
+    $hasScore = ($fr['raw_score'] !== null && $fr['raw_score'] !== '');
+    $rawVal   = $hasScore ? max(0.0, min((float)$fr['max_score'], (float)$fr['raw_score'])) : 0.0;
+    if (!$hasScore) {
+        $stuMissingItems++;
+    }
+    $stuFormativeTotal++;
+    $stuFormativeBySubj[$scKey]['slots'][$sk]['raw_sum'] += $rawVal;
+    $stuFormativeBySubj[$scKey]['slots'][$sk]['raw_max'] += (float)$fr['max_score'];
+    $stuFormativeBySubj[$scKey]['slots'][$sk]['items'][] = [
+        'title'     => (string)$fr['title'],
+        'max_score' => (float)$fr['max_score'],
+        'has_score' => $hasScore,
+        'raw_score' => $rawVal,
+    ];
+}
+
 $stuTotalCredits = 0.0;
 $stuGpaCredits   = 0.0;
 $stuWeightedSum  = 0.0;
@@ -403,7 +467,7 @@ if (isset($_GET['project'])) {
     $viewMode = 'timetable';
 } elseif (!empty($studentSchedules)) {
     $viewMode = 'schedule';
-} elseif (!empty($approvedGrades) || !empty($attSummary) || $studentQuizTotalCount > 0 || !empty($studentRegisteredCourses)) {
+} elseif (!empty($approvedGrades) || !empty($attSummary) || $studentQuizTotalCount > 0 || $stuFormativeTotal > 0 || !empty($studentRegisteredCourses)) {
     $viewMode = 'grades';
 } else {
     $viewMode = 'news';
@@ -1202,6 +1266,61 @@ render_head('ศูนย์บริการนักเรียน', '');
                     <?php endif; ?>
                 </div>
             </div>
+
+            <?php if (!empty($stuFormativeBySubj)): ?>
+            <!-- รายละเอียดคะแนนเก็บรายชิ้นงาน (ก่อน-หลังกลางภาค) พร้อมคะแนนเฉลี่ยปรับสเกลตามโครงสร้าง ปพ.5 -->
+            <div class="card" id="subjectFormativeSection" style="margin-bottom:20px; border-left:4px solid var(--accent);">
+                <div class="card-header" style="flex-wrap:wrap; gap:8px;">
+                    <h2><?= svg_icon('edit', 19) ?> ติดตามคะแนนเก็บรายชิ้นงาน ภาคเรียนที่ <?= e($gSem) ?>/<?= e($gYear) ?> (<?= number_format($stuFormativeTotal) ?> ชิ้นงาน)</h2>
+                    <?php if ($stuMissingItems > 0): ?>
+                        <span class="badge badge-improve">ยังไม่ส่ง / รอตรวจ <?= number_format($stuMissingItems) ?> ชิ้นงาน</span>
+                    <?php else: ?>
+                        <span class="badge badge-published">ส่งงานครบทุกชิ้นแล้ว</span>
+                    <?php endif; ?>
+                </div>
+                <div class="card-body">
+                    <?php foreach ($stuFormativeBySubj as $fSubj): ?>
+                        <div style="border:1px solid var(--border); border-radius:8px; overflow:hidden; margin-bottom:14px;">
+                            <div style="background:var(--surface-soft); padding:10px 14px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                                <strong style="color:var(--primary);"><?= e($fSubj['subject_code']) ?> — <?= e($fSubj['subject_name']) ?></strong>
+                                <span style="font-size:12.5px; color:var(--text-muted);">ครูผู้สอน: <?= e($fSubj['teacher_name'] ?: '-') ?></span>
+                            </div>
+                            <div style="padding:12px 14px;">
+                                <?php foreach ($fSubj['slots'] as $fSlot): ?>
+                                    <?php
+                                    $rSum = (float)$fSlot['raw_sum'];
+                                    $rMax = (float)$fSlot['raw_max'];
+                                    $wMax = (float)$fSlot['weight'];
+                                    $scAvg = ($rMax > 0 && $wMax > 0) ? round(min($wMax, ($rSum / $rMax) * $wMax), 2) : 0.0;
+                                    ?>
+                                    <div style="margin-bottom:10px;">
+                                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+                                            <strong style="font-size:13.5px; color:var(--primary);"><?= e($fSlot['label']) ?></strong>
+                                            <span style="font-size:12.5px;">
+                                                รวมดิบ <strong><?= format_score_num($rSum) ?>/<?= format_score_num($rMax) ?></strong>
+                                                &rarr; เฉลี่ยตามโครงสร้าง <strong style="color:var(--primary);"><?= format_score_num($scAvg) ?> / <?= format_score_num($wMax) ?> คะแนน</strong>
+                                            </span>
+                                        </div>
+                                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                            <?php foreach ($fSlot['items'] as $fi): ?>
+                                                <div style="border:1px solid <?= $fi['has_score'] ? 'var(--border)' : '#FCA5A5' ?>; background:<?= $fi['has_score'] ? '#FFFFFF' : '#FEF2F2' ?>; border-radius:6px; padding:6px 10px; font-size:12.5px;">
+                                                    <div style="font-weight:600; color:var(--text);"><?= e($fi['title']) ?></div>
+                                                    <?php if ($fi['has_score']): ?>
+                                                        <div style="color:var(--primary); font-weight:700;"><?= format_score_num($fi['raw_score']) ?> / <?= format_score_num($fi['max_score']) ?></div>
+                                                    <?php else: ?>
+                                                        <div style="color:#B91C1C; font-weight:700;">ยังไม่ส่ง (เต็ม <?= format_score_num($fi['max_score']) ?>)</div>
+                                                    <?php endif; ?>
+                                                </div>
+                                            <?php endforeach; ?>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+            <?php endif; ?>
 
             <!-- สรุปสถิติเวลาเรียนรายวิชา (เช็คชื่อ) -->
             <div class="card" style="margin-bottom:20px;">
