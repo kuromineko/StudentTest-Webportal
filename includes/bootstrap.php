@@ -9,6 +9,12 @@ declare(strict_types=1);
 if (!defined('ST_ROOT')) {
     define('ST_ROOT', dirname(__DIR__));
 }
+if (!defined('ST_PORTAL_VERSION')) {
+    define('ST_PORTAL_VERSION', '2.5.0');
+}
+if (!defined('ST_GITHUB_REPO')) {
+    define('ST_GITHUB_REPO', 'kuromineko/StudentTest-Webportal');
+}
 
 date_default_timezone_set('Asia/Bangkok');
 

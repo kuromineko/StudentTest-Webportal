@@ -271,7 +271,7 @@ function render_admin_layout_start(string $pageTitle, string $activeMenu): void
                         ['key' => 'promote',  'href' => 'promote.php',             'icon' => 'trend',    'label' => 'เลื่อนชั้นปีการศึกษา / จบชั้น'],
                         ['key' => 'backup',   'href' => 'backup.php',              'icon' => 'database', 'label' => 'สำรอง & กู้คืนข้อมูล (Backup)'],
                         ['key' => 'settings', 'href' => 'settings.php',            'icon' => 'settings', 'label' => 'ตั้งค่าหน้าเว็บ ธีมสี & ผู้ลงนาม'],
-                        ['key' => 'about',    'href' => 'about.php',               'icon' => 'info',     'label' => 'เกี่ยวกับระบบ & ผู้พัฒนา'],
+                        ['key' => 'about',    'href' => 'about.php',               'icon' => 'info',     'label' => 'เกี่ยวกับระบบ & อัปเดตเวอร์ชัน'],
                         ['key' => 'guide',    'href' => '../guide.php?role=admin', 'icon' => 'book',     'label' => 'คู่มือฝ่ายวิชาการ', 'blank' => true],
                         ['key' => 'home',     'href' => '../index.php',            'icon' => 'external', 'label' => 'เปิดดูหน้าเว็บไซต์จริง', 'blank' => true],
                     ],
