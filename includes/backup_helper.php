@@ -109,6 +109,18 @@ function create_portal_backup_zip(string $prefix = 'backup', string $createdBy =
             }
         }
 
+        // Add data/home_visits/* (protected student home visit photos)
+        $visitDir = ST_ROOT . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'home_visits';
+        if (is_dir($visitDir)) {
+            foreach (scandir($visitDir) ?: [] as $f) {
+                if ($f === '.' || $f === '..' || $f[0] === '.' || preg_match('/\.php$/i', $f)) continue;
+                $fp = $visitDir . DIRECTORY_SEPARATOR . $f;
+                if (is_file($fp)) {
+                    $zip->addFile($fp, 'data/home_visits/' . $f);
+                }
+            }
+        }
+
         $zip->close();
         return [
             'ok'       => true,
@@ -268,8 +280,10 @@ function restore_portal_backup(string $sourcePath, string $restoredBy = 'admin')
         if ($zip->open($sourcePath) === true) {
             $uploadsDir = ST_ROOT . DIRECTORY_SEPARATOR . 'uploads';
             $mediaDir   = ST_ROOT . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'exam_media';
+            $visitDir   = ST_ROOT . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'home_visits';
             if (!is_dir($uploadsDir)) @mkdir($uploadsDir, 0755, true);
             if (!is_dir($mediaDir))   @mkdir($mediaDir, 0755, true);
+            if (!is_dir($visitDir))   @mkdir($visitDir, 0755, true);
 
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $name = (string)$zip->getNameIndex($i);
@@ -286,6 +300,12 @@ function restore_portal_backup(string $sourcePath, string $restoredBy = 'admin')
                     $bin = $zip->getFromIndex($i);
                     if ($bin !== false) {
                         @file_put_contents($mediaDir . DIRECTORY_SEPARATOR . $m[1], $bin);
+                        $restoredFiles++;
+                    }
+                } elseif (preg_match('#^data/home_visits/([a-zA-Z0-9_\-\.]+\.(?:png|jpe?g|gif|webp))$#i', $name, $m)) {
+                    $bin = $zip->getFromIndex($i);
+                    if ($bin !== false) {
+                        @file_put_contents($visitDir . DIRECTORY_SEPARATOR . $m[1], $bin);
                         $restoredFiles++;
                     }
                 }

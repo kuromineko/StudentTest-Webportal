@@ -10,7 +10,7 @@ if (!defined('ST_ROOT')) {
     define('ST_ROOT', dirname(__DIR__));
 }
 if (!defined('ST_PORTAL_VERSION')) {
-    define('ST_PORTAL_VERSION', '2.8.1');
+    define('ST_PORTAL_VERSION', '2.9.0');
 }
 if (!defined('ST_GITHUB_REPO')) {
     define('ST_GITHUB_REPO', 'kuromineko/StudentTest-Webportal');

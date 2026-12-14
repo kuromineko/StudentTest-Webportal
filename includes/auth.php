@@ -1179,3 +1179,197 @@ function get_homeroom_analytics(string $level, string $room, string $semester, s
     ];
 }
 
+/**
+ * Protected storage directory for Student Home Visit photos (PDPA-protected under data/home_visits/)
+ */
+function homeroom_visit_dir(): string
+{
+    $dir = ST_ROOT . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'home_visits';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0755, true);
+    }
+    $ht = $dir . DIRECTORY_SEPARATOR . '.htaccess';
+    if (!is_file($ht)) {
+        @file_put_contents($ht, "Require all denied\nOrder allow,deny\nDeny from all\n");
+    }
+    return $dir;
+}
+
+/**
+ * Metadata for Homeroom Student Care Tag (OBEC 4-group screening + advisor quick mark)
+ */
+function homeroom_care_tag_meta(string $tag): array
+{
+    $t = strtolower(trim($tag));
+    if ($t === 'problem') {
+        return ['code' => 'problem', 'label' => 'ต้องช่วยเหลือเร่งด่วน (กลุ่มมีปัญหา)', 'short' => 'ดูแลเร่งด่วน', 'badge' => 'badge-improve', 'bg' => '#FEE2E2', 'color' => '#991B1B'];
+    }
+    if ($t === 'watch') {
+        return ['code' => 'watch', 'label' => 'เฝ้าระวัง / ติดตามใกล้ชิด (กลุ่มเสี่ยง)', 'short' => 'เฝ้าระวัง', 'badge' => 'badge-fair', 'bg' => '#FEF3C7', 'color' => '#92400E'];
+    }
+    if ($t === 'special') {
+        return ['code' => 'special', 'label' => 'กลุ่มพิเศษ / ส่งเสริมความสามารถ / ทุน', 'short' => 'กลุ่มพิเศษ', 'badge' => 'badge-excellent', 'bg' => '#DBEAFE', 'color' => '#1E40AF'];
+    }
+    return ['code' => 'normal', 'label' => 'ปกติ', 'short' => 'ปกติ', 'badge' => 'badge-published', 'bg' => '#DCFCE7', 'color' => '#166534'];
+}
+
+/**
+ * Metadata for Student Care / Counseling / Behavior Log Types
+ */
+function homeroom_log_type_meta(string $type): array
+{
+    $t = strtolower(trim($type));
+    $map = [
+        'counseling'     => ['code' => 'counseling',     'label' => 'ขอคำปรึกษา / แนะแนว',          'badge' => 'badge-excellent'],
+        'behavior_pos'   => ['code' => 'behavior_pos',   'label' => 'พฤติกรรมดี / จิตอาสา / รางวัล', 'badge' => 'badge-published'],
+        'behavior_neg'   => ['code' => 'behavior_neg',   'label' => 'ติดตามพฤติกรรม / ตักเตือน',     'badge' => 'badge-improve'],
+        'academic'       => ['code' => 'academic',       'label' => 'ติดตามการเรียน (0/ร/มส.)',      'badge' => 'badge-fair'],
+        'health'         => ['code' => 'health',         'label' => 'สุขภาพ / อุบัติเหตุ',            'badge' => 'badge-fair'],
+        'parent_contact' => ['code' => 'parent_contact', 'label' => 'ติดต่อ / แจ้งผู้ปกครอง',        'badge' => 'badge-draft'],
+    ];
+    return $map[$t] ?? $map['counseling'];
+}
+
+/**
+ * Metadata for Homeroom Attendance session types
+ */
+function homeroom_session_types(): array
+{
+    return [
+        'morning'   => 'เข้าแถวตอนเช้า',
+        'homeroom'  => 'คาบโฮมรูม',
+        'afternoon' => 'โฮมรูมบ่าย / เลิกเรียน',
+    ];
+}
+
+/**
+ * Aggregate Student Care data (profiles, care tags, behavior/counseling logs, home visits, homeroom attendance)
+ * for all students in a homeroom class.
+ */
+function get_homeroom_care_summary(array $studentIds, string $semester, string $academicYear): array
+{
+    $empty = [
+        'profiles'             => [],
+        'logs'                 => [],
+        'visits'               => [],
+        'hr_att'               => [],
+        'marked_watch_count'   => 0,
+        'marked_problem_count' => 0,
+        'marked_special_count' => 0,
+        'visited_stu_count'    => 0,
+        'open_cases_count'     => 0,
+        'profile_filled_count' => 0,
+    ];
+    if (empty($studentIds)) {
+        return $empty;
+    }
+
+    $pdo = db();
+    $ids = array_values(array_unique(array_map('strval', $studentIds)));
+    $ph  = implode(',', array_fill(0, count($ids), '?'));
+
+    // 1. Profiles & care tags
+    $profiles = [];
+    $watchCnt = 0; $probCnt = 0; $specCnt = 0; $filledCnt = 0;
+    $pStmt = $pdo->prepare("SELECT * FROM student_profiles WHERE student_id IN ({$ph})");
+    $pStmt->execute($ids);
+    foreach ($pStmt->fetchAll() as $pr) {
+        $sid = (string)$pr['student_id'];
+        $profiles[$sid] = $pr;
+        $tag = strtolower((string)($pr['care_tag'] ?? 'normal'));
+        if ($tag === 'watch') $watchCnt++;
+        elseif ($tag === 'problem') $probCnt++;
+        elseif ($tag === 'special') $specCnt++;
+        if (trim((string)$pr['parent_name']) !== '' || trim((string)$pr['parent_phone']) !== '' || trim((string)$pr['address']) !== '') {
+            $filledCnt++;
+        }
+    }
+
+    // 2. Behavior / Counseling logs summary per student
+    $logs = [];
+    $openCases = 0;
+    $lStmt = $pdo->prepare("
+        SELECT student_id,
+               COUNT(*) AS total_cnt,
+               SUM(CASE WHEN follow_up_status = 'open' THEN 1 ELSE 0 END) AS open_cnt,
+               SUM(behavior_points) AS points_delta,
+               MAX(log_date) AS last_log_date
+        FROM student_care_logs
+        WHERE student_id IN ({$ph})
+        GROUP BY student_id
+    ");
+    $lStmt->execute($ids);
+    foreach ($lStmt->fetchAll() as $lr) {
+        $sid = (string)$lr['student_id'];
+        $logs[$sid] = [
+            'total_cnt'     => (int)$lr['total_cnt'],
+            'open_cnt'      => (int)$lr['open_cnt'],
+            'points_delta'  => (int)$lr['points_delta'],
+            'behavior_score'=> max(0, 100 + (int)$lr['points_delta']),
+            'last_log_date' => (string)($lr['last_log_date'] ?? ''),
+        ];
+        $openCases += (int)$lr['open_cnt'];
+    }
+
+    // 3. Home visits summary (for current academic year, fallback all)
+    $visits = [];
+    $visitedStu = 0;
+    $vStmt = $pdo->prepare("
+        SELECT student_id,
+               COUNT(*) AS total_cnt,
+               SUM(CASE WHEN academic_year = ? THEN 1 ELSE 0 END) AS year_cnt,
+               MAX(visit_date) AS last_visit_date
+        FROM student_home_visits
+        WHERE student_id IN ({$ph})
+        GROUP BY student_id
+    ");
+    $vStmt->execute(array_merge([$academicYear], $ids));
+    foreach ($vStmt->fetchAll() as $vr) {
+        $sid = (string)$vr['student_id'];
+        $yc  = (int)$vr['year_cnt'];
+        $visits[$sid] = [
+            'total_cnt'       => (int)$vr['total_cnt'],
+            'year_cnt'        => $yc,
+            'last_visit_date' => (string)($vr['last_visit_date'] ?? ''),
+        ];
+        if ($yc > 0) {
+            $visitedStu++;
+        }
+    }
+
+    // 4. Homeroom / morning assembly attendance summary for current semester
+    $hrAtt = [];
+    $aStmt = $pdo->prepare("
+        SELECT student_id,
+               COUNT(*) AS total_days,
+               SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) AS cnt_present,
+               SUM(CASE WHEN status = 'late' THEN 1 ELSE 0 END) AS cnt_late,
+               SUM(CASE WHEN status = 'leave' THEN 1 ELSE 0 END) AS cnt_leave,
+               SUM(CASE WHEN status = 'sick' THEN 1 ELSE 0 END) AS cnt_sick,
+               SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS cnt_absent
+        FROM homeroom_attendance
+        WHERE student_id IN ({$ph}) AND semester = ? AND academic_year = ?
+        GROUP BY student_id
+    ");
+    $aStmt->execute(array_merge($ids, [$semester, $academicYear]));
+    foreach ($aStmt->fetchAll() as $ar) {
+        $tot = (int)$ar['total_days'];
+        $ok  = (int)$ar['cnt_present'] + (int)$ar['cnt_late'];
+        $ar['pct'] = $tot > 0 ? round(($ok / $tot) * 100, 1) : 100.0;
+        $hrAtt[(string)$ar['student_id']] = $ar;
+    }
+
+    return [
+        'profiles'             => $profiles,
+        'logs'                 => $logs,
+        'visits'               => $visits,
+        'hr_att'               => $hrAtt,
+        'marked_watch_count'   => $watchCnt,
+        'marked_problem_count' => $probCnt,
+        'marked_special_count' => $specCnt,
+        'visited_stu_count'    => $visitedStu,
+        'open_cases_count'     => $openCases,
+        'profile_filled_count' => $filledCnt,
+    ];
+}
+

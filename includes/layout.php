@@ -383,17 +383,22 @@ function render_teacher_layout_start(string $pageTitle, string $activeMenu, ?arr
             if (!empty($myHomerooms)) {
                 $firstHr = $myHomerooms[0];
                 $hrRoomLabel = (string)$firstHr['class_level'] . ((string)$firstHr['room'] !== '' ? '/' . (string)$firstHr['room'] : '');
-                $hrPrintHref = 'pp6_print.php?level=' . rawurlencode((string)$firstHr['class_level'])
+                $hrRoomParams = 'level=' . rawurlencode((string)$firstHr['class_level'])
                     . '&room=' . rawurlencode((string)$firstHr['room'])
                     . '&semester=' . rawurlencode((string)$firstHr['semester'])
                     . '&year=' . rawurlencode((string)$firstHr['academic_year']);
+                $hrPrintHref  = 'pp6_print.php?' . $hrRoomParams;
+                $hrRosterHref = 'homeroom_roster_print.php?' . $hrRoomParams;
                 $teacherGroups[] = [
                     'title' => 'ครูที่ปรึกษา (' . $hrRoomLabel . ')',
                     'icon'  => 'award',
-                    'keys'  => ['homeroom'],
+                    'keys'  => ['homeroom', 'homeroom_attendance', 'homeroom_student'],
                     'items' => [
-                        ['key' => 'homeroom',  'href' => 'homeroom.php', 'icon' => 'users', 'label' => 'ห้องในที่ปรึกษา & แจ้งเตือน 0 ร มส'],
-                        ['key' => 'pp6_print', 'href' => $hrPrintHref,   'icon' => 'print', 'label' => 'พิมพ์ใบรายงาน ปพ.6 ทั้งห้อง', 'blank' => true],
+                        ['key' => 'homeroom',            'href' => 'homeroom.php',            'icon' => 'users',        'label' => 'ห้องในที่ปรึกษา & แจ้งเตือน 0 ร มส'],
+                        ['key' => 'homeroom_attendance', 'href' => 'homeroom_attendance.php', 'icon' => 'check_circle', 'label' => 'เช็คชื่อโฮมรูม / เข้าแถว'],
+                        ['key' => 'homeroom_student',    'href' => 'homeroom_student.php',    'icon' => 'user',         'label' => 'แฟ้มประวัติ พฤติกรรม & เยี่ยมบ้าน'],
+                        ['key' => 'homeroom_roster',     'href' => $hrRosterHref,             'icon' => 'list',         'label' => 'พิมพ์รายชื่อ & ประชุมผู้ปกครอง', 'blank' => true],
+                        ['key' => 'pp6_print',           'href' => $hrPrintHref,              'icon' => 'print',        'label' => 'พิมพ์ใบรายงาน ปพ.6 ทั้งห้อง', 'blank' => true],
                     ],
                 ];
             }

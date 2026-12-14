@@ -115,7 +115,7 @@ function db(bool $closeConnection = false): ?PDO
     $pdo->exec('PRAGMA foreign_keys = ON;');
 
     // Run schema migration ONLY when schema version changes (avoids write-locks on every read request!)
-    $targetVersion = 11;
+    $targetVersion = 12;
     $curVersion = (int)$pdo->query('PRAGMA user_version;')->fetchColumn();
     if ($curVersion < $targetVersion) {
         init_portal_schema($pdo);
@@ -494,6 +494,100 @@ function init_portal_schema(PDO $pdo): void
 
         CREATE INDEX IF NOT EXISTS idx_pp6_stu ON student_pp6_assessments(student_id);
         CREATE INDEX IF NOT EXISTS idx_pp6_term_class ON student_pp6_assessments(semester, academic_year, class_level, room);
+
+        CREATE TABLE IF NOT EXISTS homeroom_attendance (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            semester TEXT NOT NULL DEFAULT '1',
+            academic_year TEXT NOT NULL DEFAULT '',
+            class_level TEXT NOT NULL,
+            room TEXT NOT NULL DEFAULT '',
+            attend_date TEXT NOT NULL,
+            session_type TEXT NOT NULL DEFAULT 'morning',
+            student_id TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'present',
+            note TEXT NOT NULL DEFAULT '',
+            recorded_by TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL,
+            UNIQUE(class_level, room, attend_date, session_type, student_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_hr_att_room_date ON homeroom_attendance(class_level, room, attend_date);
+        CREATE INDEX IF NOT EXISTS idx_hr_att_student ON homeroom_attendance(student_id, attend_date);
+
+        CREATE TABLE IF NOT EXISTS student_profiles (
+            student_id TEXT PRIMARY KEY,
+            nickname TEXT NOT NULL DEFAULT '',
+            gender TEXT NOT NULL DEFAULT '',
+            birth_date TEXT NOT NULL DEFAULT '',
+            blood_type TEXT NOT NULL DEFAULT '',
+            phone TEXT NOT NULL DEFAULT '',
+            address TEXT NOT NULL DEFAULT '',
+            parent_name TEXT NOT NULL DEFAULT '',
+            parent_relation TEXT NOT NULL DEFAULT 'ผู้ปกครอง',
+            parent_phone TEXT NOT NULL DEFAULT '',
+            parent_occupation TEXT NOT NULL DEFAULT '',
+            family_status TEXT NOT NULL DEFAULT '',
+            household_income TEXT NOT NULL DEFAULT '',
+            travel_method TEXT NOT NULL DEFAULT '',
+            health_allergies TEXT NOT NULL DEFAULT '',
+            special_talent TEXT NOT NULL DEFAULT '',
+            care_tag TEXT NOT NULL DEFAULT 'normal',
+            care_summary TEXT NOT NULL DEFAULT '',
+            updated_by TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_stu_profiles_tag ON student_profiles(care_tag);
+
+        CREATE TABLE IF NOT EXISTS student_care_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            semester TEXT NOT NULL DEFAULT '1',
+            academic_year TEXT NOT NULL DEFAULT '',
+            student_id TEXT NOT NULL,
+            class_level TEXT NOT NULL DEFAULT '',
+            room TEXT NOT NULL DEFAULT '',
+            log_date TEXT NOT NULL,
+            log_type TEXT NOT NULL DEFAULT 'counseling',
+            severity TEXT NOT NULL DEFAULT 'info',
+            behavior_points INTEGER NOT NULL DEFAULT 0,
+            title TEXT NOT NULL,
+            detail TEXT NOT NULL DEFAULT '',
+            action_taken TEXT NOT NULL DEFAULT '',
+            follow_up_status TEXT NOT NULL DEFAULT 'open',
+            is_confidential INTEGER NOT NULL DEFAULT 0,
+            recorded_by TEXT NOT NULL DEFAULT '',
+            recorded_by_name TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_care_logs_stu ON student_care_logs(student_id, log_date DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_care_logs_room ON student_care_logs(class_level, room, log_date DESC);
+
+        CREATE TABLE IF NOT EXISTS student_home_visits (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            semester TEXT NOT NULL DEFAULT '1',
+            academic_year TEXT NOT NULL DEFAULT '',
+            student_id TEXT NOT NULL,
+            class_level TEXT NOT NULL DEFAULT '',
+            room TEXT NOT NULL DEFAULT '',
+            visit_date TEXT NOT NULL,
+            visit_type TEXT NOT NULL DEFAULT 'onsite',
+            met_person TEXT NOT NULL DEFAULT '',
+            home_environment TEXT NOT NULL DEFAULT '',
+            family_relationship TEXT NOT NULL DEFAULT '',
+            student_duty TEXT NOT NULL DEFAULT '',
+            economic_status TEXT NOT NULL DEFAULT 'พอใช้',
+            risk_screening TEXT NOT NULL DEFAULT 'กลุ่มปกติ',
+            needs_help TEXT NOT NULL DEFAULT '',
+            summary_note TEXT NOT NULL DEFAULT '',
+            photo_file TEXT NOT NULL DEFAULT '',
+            visitor_name TEXT NOT NULL DEFAULT '',
+            recorded_by TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_home_visits_stu ON student_home_visits(student_id, visit_date DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_home_visits_term ON student_home_visits(semester, academic_year, class_level, room);
 
         CREATE TABLE IF NOT EXISTS security_rate_limits (
             scope TEXT NOT NULL,

@@ -114,6 +114,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $analytics = get_homeroom_analytics($classLevel, $room, $semester, $acadYear);
 $students  = $analytics['students'];
 $alerts    = $analytics['alerts'];
+$stuIdsAll = array_map(fn($r) => (string)$r['student_id'], $students);
+$careSum   = get_homeroom_care_summary($stuIdsAll, $semester, $acadYear);
+
+// ส่งออก Excel ทำเนียบนักเรียน + ผู้ปกครอง + มาร์คดูแล + เยี่ยมบ้าน
+if (isset($_GET['export']) && $_GET['export'] === 'directory_xlsx') {
+    $xlRows = [];
+    foreach ($students as $i => $st) {
+        $sid  = (string)$st['student_id'];
+        $prof = $careSum['profiles'][$sid] ?? [];
+        $lg   = $careSum['logs'][$sid] ?? ['total_cnt' => 0, 'behavior_score' => 100];
+        $vs   = $careSum['visits'][$sid] ?? ['year_cnt' => 0, 'last_visit_date' => ''];
+        $tag  = homeroom_care_tag_meta((string)($prof['care_tag'] ?? 'normal'))['short'];
+        $xlRows[] = [
+            (string)($i + 1),
+            $sid,
+            (string)$st['student_name'],
+            (string)($prof['nickname'] ?? ''),
+            (string)($prof['phone'] ?? ''),
+            (string)($prof['parent_name'] ?? ''),
+            (string)($prof['parent_phone'] ?? ''),
+            (string)($prof['address'] ?? ''),
+            (string)($prof['health_allergies'] ?? ''),
+            $tag,
+            (string)($prof['care_summary'] ?? ''),
+            (string)$lg['behavior_score'],
+            $vs['year_cnt'] > 0 ? ('เยี่ยมแล้ว (' . $vs['last_visit_date'] . ')') : 'ยังไม่เยี่ยม',
+            $st['gpa'] !== null ? number_format((float)$st['gpa'], 2) : '-',
+        ];
+    }
+    $safeRoom = preg_replace('/[^a-zA-Z0-9_\-]/', '_', $roomLabel);
+    StSpreadsheet::downloadXlsx("homeroom_directory_{$safeRoom}_{$semester}_{$acadYear}.xlsx", [[
+        'name'    => 'ทำเนียบห้องที่ปรึกษา',
+        'headers' => ['ที่', 'รหัส', 'ชื่อ - นามสกุล', 'ชื่อเล่น', 'เบอร์นักเรียน', 'ผู้ปกครอง', 'เบอร์ผู้ปกครอง', 'ที่อยู่', 'สุขภาพ/แพ้', 'มาร์คกลุ่มดูแล', 'หมายเหตุมาร์ค', 'คะแนนประพฤติ', 'เยี่ยมบ้าน', 'GPA'],
+        'rows'    => $xlRows,
+        'widths'  => [6, 13, 24, 11, 15, 22, 16, 32, 18, 14, 22, 13, 18, 9],
+    ]]);
+}
 
 // ส่งออก Excel รายงานกลุ่มเสี่ยง (0/ร/มส และเวลาเรียน <80%)
 if (isset($_GET['export']) && $_GET['export'] === 'risk_xlsx') {
@@ -147,15 +184,19 @@ if (isset($_GET['export']) && $_GET['export'] === 'risk_xlsx') {
     ]]);
 }
 
-$pp6RoomHref = 'pp6_print.php?level=' . rawurlencode($classLevel)
+$roomParams    = 'level=' . rawurlencode($classLevel)
     . '&room=' . rawurlencode($room)
     . '&semester=' . rawurlencode($semester)
     . '&year=' . rawurlencode($acadYear);
+$pp6RoomHref   = 'pp6_print.php?' . $roomParams;
+$rosterHref    = 'homeroom_roster_print.php?' . $roomParams;
+$visitRoomHref = 'homeroom_visit_print.php?' . $roomParams;
+$hrAttHref     = 'homeroom_attendance.php?hr_id=' . $hrId . '&semester=' . rawurlencode($semester) . '&year=' . rawurlencode($acadYear);
 
-render_teacher_layout_start("ระบบครูที่ปรึกษา ชั้น {$roomLabel} — แจ้งเตือน 0/ร/มส & พิมพ์ ปพ.6", 'homeroom');
+render_teacher_layout_start("ระบบครูที่ปรึกษา ชั้น {$roomLabel} — แจ้งเตือน 0/ร/มส & ดูแลช่วยเหลือนักเรียน", 'homeroom');
 ?>
 
-<!-- แถบเลือกห้องในที่ปรึกษา + พิมพ์ ปพ.6 ทั้งห้อง -->
+<!-- แถบเลือกห้องในที่ปรึกษา + ปุ่มเครื่องมือครูที่ปรึกษาครบชุด -->
 <div class="card" style="margin-bottom:18px;">
     <div class="card-body" style="padding:12px 18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
         <form method="get" action="homeroom.php" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
@@ -177,14 +218,26 @@ render_teacher_layout_start("ระบบครูที่ปรึกษา �
             <?php endif; ?>
         </form>
 
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <a href="<?= e($hrAttHref) ?>" class="btn btn-success btn-sm">
+                <?= svg_icon('check_circle', 14) ?> เช็คชื่อโฮมรูม
+            </a>
+            <a href="<?= e($rosterHref) ?>" target="_blank" class="btn btn-secondary btn-sm">
+                <?= svg_icon('list', 14) ?> พิมพ์รายชื่อ / ประชุมผู้ปกครอง
+            </a>
+            <a href="<?= e($visitRoomHref) ?>" target="_blank" class="btn btn-secondary btn-sm">
+                <?= svg_icon('home', 14) ?> แบบเยี่ยมบ้านทั้งห้อง
+            </a>
+            <a href="<?= e($baseUrl) ?>&export=directory_xlsx" class="btn btn-secondary btn-sm">
+                <?= svg_icon('excel', 14) ?> ทำเนียบห้อง (Excel)
+            </a>
             <?php if (!empty($alerts)): ?>
                 <a href="<?= e($baseUrl) ?>&export=risk_xlsx" class="btn btn-warning btn-sm">
-                    <?= svg_icon('excel', 14) ?> ส่งออกรายชื่อกลุ่มเสี่ยง (Excel)
+                    <?= svg_icon('excel', 14) ?> กลุ่มเสี่ยง (Excel)
                 </a>
             <?php endif; ?>
             <a href="<?= e($pp6RoomHref) ?>" target="_blank" class="btn btn-primary btn-sm">
-                <?= svg_icon('print', 14) ?> พิมพ์ ปพ.6 ทั้งห้อง (1 คน/หน้า A4)
+                <?= svg_icon('print', 14) ?> พิมพ์ ปพ.6 ทั้งห้อง
             </a>
         </div>
     </div>
@@ -223,6 +276,32 @@ render_teacher_layout_start("ระบบครูที่ปรึกษา �
             <div class="stat-value"><?= $analytics['room_avg_gpa'] !== null ? number_format((float)$analytics['room_avg_gpa'], 2) : '-' ?></div>
             <div class="stat-label">GPA เฉลี่ยประจำห้อง (<?= e($semester) ?>/<?= e($acadYear) ?>)</div>
         </div>
+    </div>
+</div>
+
+<!-- แถบสรุปงานดูแลช่วยเหลือนักเรียน (มาร์คดูแล / เคสติดตาม / เยี่ยมบ้าน / ประวัติผู้ปกครอง) -->
+<div class="card" style="margin-bottom:20px; background:#F8FAFC;">
+    <div class="card-body" style="padding:11px 16px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; font-size:13px;">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <strong style="color:var(--primary);"><?= svg_icon('shield', 15) ?> สถานะดูแลช่วยเหลือนักเรียน:</strong>
+            <span class="badge <?= ($careSum['marked_problem_count'] + $careSum['marked_watch_count']) > 0 ? 'badge-improve' : 'badge-published' ?>">
+                มาร์คเฝ้าระวัง/เร่งด่วน: <?= number_format($careSum['marked_watch_count'] + $careSum['marked_problem_count']) ?> คน
+            </span>
+            <span class="badge <?= $careSum['open_cases_count'] > 0 ? 'badge-fair' : 'badge-draft' ?>">
+                เคสพฤติกรรม/ปรึกษาที่กำลังติดตาม: <?= number_format($careSum['open_cases_count']) ?> เคส
+            </span>
+            <span class="badge badge-excellent">
+                เยี่ยมบ้านปี <?= e($acadYear) ?>: <?= number_format($careSum['visited_stu_count']) ?> / <?= number_format(count($students)) ?> คน
+            </span>
+            <span class="badge badge-draft">
+                กรอกประวัติ/ผู้ปกครองแล้ว: <?= number_format($careSum['profile_filled_count']) ?> / <?= number_format(count($students)) ?> คน
+            </span>
+        </div>
+        <?php if (!empty($students)): ?>
+            <a href="homeroom_student.php?hr_id=<?= $hrId ?>&student_id=<?= rawurlencode((string)$students[0]['student_id']) ?>&semester=<?= rawurlencode($semester) ?>&year=<?= rawurlencode($acadYear) ?>" class="btn btn-secondary btn-sm">
+                <?= svg_icon('user', 13) ?> เปิดแฟ้มประวัตินักเรียน / บันทึกเยี่ยมบ้าน
+            </a>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -299,14 +378,15 @@ render_teacher_layout_start("ระบบครูที่ปรึกษา �
 <!-- ตารางนักเรียนในที่ปรึกษา + ประเมินองค์ประกอบ ปพ.6 + ดู/พิมพ์ผลรายบุคคล -->
 <div class="card">
     <div class="card-header" style="flex-wrap:wrap; gap:10px;">
-        <h2><?= svg_icon('grade', 19) ?> ทำเนียบนักเรียน ประเมิน ปพ.6 และพิมพ์ผลรายบุคคล ชั้น <?= e($roomLabel) ?> (<?= count($students) ?> คน)</h2>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <h2><?= svg_icon('grade', 19) ?> ทำเนียบนักเรียน มาร์คดูแล ประเมิน ปพ.6 และพิมพ์ผลรายบุคคล ชั้น <?= e($roomLabel) ?> (<?= count($students) ?> คน)</h2>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <button type="button" class="btn btn-primary btn-sm hr-filter-btn" data-filter="all">ทั้งหมด</button>
+            <button type="button" class="btn btn-secondary btn-sm hr-filter-btn" data-filter="fail">ติด 0/ร/มส.</button>
+            <button type="button" class="btn btn-secondary btn-sm hr-filter-btn" data-filter="marked">ติดมาร์คดูแล</button>
+            <button type="button" class="btn btn-secondary btn-sm hr-filter-btn" data-filter="unvisited">ยังไม่เยี่ยมบ้าน</button>
             <button type="button" id="btnFillDefaultPp6" class="btn btn-secondary btn-sm">
-                <?= svg_icon('check_circle', 13) ?> ตั้งค่าเริ่มต้น "ดีเยี่ยม / ผ่าน" ทุกคน
+                <?= svg_icon('check_circle', 13) ?> ตั้งค่าเริ่มต้น ปพ.6 ทุกคน
             </button>
-            <a href="<?= e($pp6RoomHref) ?>" target="_blank" class="btn btn-primary btn-sm">
-                <?= svg_icon('print', 13) ?> พิมพ์ ปพ.6 ทั้งห้อง
-            </a>
         </div>
     </div>
 
@@ -319,14 +399,14 @@ render_teacher_layout_start("ระบบครูที่ปรึกษา �
                 <thead>
                     <tr>
                         <th class="text-center" style="width:40px;">ที่</th>
-                        <th style="width:92px;">รหัส</th>
-                        <th style="min-width:210px;">ชื่อ - นามสกุล &amp; ดูผลรายวิชา</th>
-                        <th class="text-center" style="width:88px;">GPA / เวลา</th>
-                        <th class="text-center" style="width:110px;">อ่านคิดวิเคราะห์</th>
-                        <th class="text-center" style="width:110px;">คุณลักษณะฯ</th>
-                        <th class="text-center" style="width:205px;">กิจกรรม (แนะแนว/ชุมนุม/สังคม)</th>
-                        <th style="min-width:170px;">ความเห็นครูที่ปรึกษา</th>
-                        <th class="text-center" style="width:92px;">พิมพ์ ปพ.6</th>
+                        <th style="width:88px;">รหัส</th>
+                        <th style="min-width:230px;">ชื่อ - นามสกุล · มาร์คดูแล · เยี่ยมบ้าน</th>
+                        <th class="text-center" style="width:86px;">GPA / เวลา</th>
+                        <th class="text-center" style="width:105px;">อ่านคิดวิเคราะห์</th>
+                        <th class="text-center" style="width:105px;">คุณลักษณะฯ</th>
+                        <th class="text-center" style="width:195px;">กิจกรรม (แนะแนว/ชุมนุม/สังคม)</th>
+                        <th style="min-width:155px;">ความเห็นครูที่ปรึกษา</th>
+                        <th class="text-center" style="width:142px;">แฟ้มดูแล / ปพ.6</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -339,21 +419,59 @@ render_teacher_layout_start("ระบบครูที่ปรึกษา �
                             $pp6     = $st['pp6'];
                             $hasFail = !empty($st['fail_list']);
                             $hasAtt  = !empty($st['att_risks']);
+                            $prof    = $careSum['profiles'][$sid] ?? [];
+                            $tag     = strtolower((string)($prof['care_tag'] ?? 'normal'));
+                            $tMeta   = homeroom_care_tag_meta($tag);
+                            $cSum    = trim((string)($prof['care_summary'] ?? ''));
+                            $lgInfo  = $careSum['logs'][$sid] ?? ['total_cnt' => 0, 'open_cnt' => 0, 'behavior_score' => 100];
+                            $vsInfo  = $careSum['visits'][$sid] ?? ['year_cnt' => 0, 'total_cnt' => 0];
+                            $isVisited = ($vsInfo['year_cnt'] > 0);
+                            $isMarked  = ($tag !== 'normal' || $cSum !== '' || $lgInfo['open_cnt'] > 0);
+                            $stuDossierHref = 'homeroom_student.php?hr_id=' . $hrId
+                                . '&student_id=' . rawurlencode($sid)
+                                . '&semester=' . rawurlencode($semester)
+                                . '&year=' . rawurlencode($acadYear);
                             ?>
-                            <tr style="<?= $hasFail ? 'background:#FFF5F5;' : ($hasAtt ? 'background:#FFFDF0;' : '') ?>">
+                            <tr class="hr-stu-row"
+                                data-fail="<?= ($hasFail || $hasAtt) ? '1' : '0' ?>"
+                                data-marked="<?= $isMarked ? '1' : '0' ?>"
+                                data-visited="<?= $isVisited ? '1' : '0' ?>"
+                                style="<?= $hasFail ? 'background:#FFF5F5;' : ($tag === 'problem' ? 'background:#FFF5F5;' : ($hasAtt || $tag === 'watch' ? 'background:#FFFDF0;' : '')) ?>">
                                 <td class="text-center"><?= $idx + 1 ?></td>
                                 <td><strong><?= e($sid) ?></strong></td>
                                 <td>
-                                    <div style="font-weight:700; color:var(--text);"><?= e($st['student_name']) ?></div>
+                                    <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                                        <a href="<?= e($stuDossierHref) ?>" style="font-weight:700; color:var(--primary); text-decoration:none;">
+                                            <?= e($st['student_name']) ?>
+                                        </a>
+                                        <?php if ($tag !== 'normal'): ?>
+                                            <span class="badge <?= e($tMeta['badge']) ?>" style="font-size:10.5px;"><?= e($tMeta['short']) ?></span>
+                                        <?php endif; ?>
+                                    </div>
                                     <div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:3px;">
                                         <?php if ($hasFail): ?>
                                             <span class="badge badge-improve" style="font-size:10.5px;">ติด 0/ร/มส <?= count($st['fail_list']) ?> วิชา</span>
                                         <?php endif; ?>
                                         <?php if ($hasAtt): ?>
-                                            <span class="badge badge-pass" style="font-size:10.5px;">เวลา &lt;80% (<?= count($st['att_risks']) ?> วิชา)</span>
+                                            <span class="badge badge-pass" style="font-size:10.5px;">เวลา &lt;80% (<?= count($st['att_risks']) ?>)</span>
                                         <?php endif; ?>
-                                        <span style="font-size:11px; color:var(--text-muted);"><?= count($st['grades']) ?> วิชา</span>
+                                        <?php if ($cSum !== ''): ?>
+                                            <span class="badge badge-fair" style="font-size:10.5px;"><?= e($cSum) ?></span>
+                                        <?php endif; ?>
+                                        <?php if ($lgInfo['open_cnt'] > 0): ?>
+                                            <span class="badge badge-fair" style="font-size:10.5px;">ติดตาม <?= (int)$lgInfo['open_cnt'] ?> เคส</span>
+                                        <?php elseif ($lgInfo['total_cnt'] > 0): ?>
+                                            <span class="badge badge-draft" style="font-size:10.5px;">บันทึก <?= (int)$lgInfo['total_cnt'] ?> · ประพฤติ <?= (int)$lgInfo['behavior_score'] ?></span>
+                                        <?php endif; ?>
+                                        <span class="badge <?= $isVisited ? 'badge-published' : 'badge-draft' ?>" style="font-size:10.5px;">
+                                            <?= $isVisited ? 'เยี่ยมบ้านแล้ว' : 'ยังไม่เยี่ยมบ้าน' ?>
+                                        </span>
                                     </div>
+                                    <?php if (!empty($prof['parent_phone'])): ?>
+                                        <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">
+                                            ผู้ปกครอง: <?= e((string)($prof['parent_name'] ?: '-')) ?> · โทร <?= e((string)$prof['parent_phone']) ?>
+                                        </div>
+                                    <?php endif; ?>
                                     <?php if (!empty($st['grades'])): ?>
                                         <details style="margin-top:4px;">
                                             <summary style="cursor:pointer; font-size:11.5px; color:var(--secondary); font-weight:600;">ดูผลรายวิชาทั้งหมด (<?= count($st['grades']) ?>)</summary>
@@ -411,9 +529,14 @@ render_teacher_layout_start("ระบบครูที่ปรึกษา �
                                     <input type="text" name="pp6[<?= e($sid) ?>][comment]" class="form-control" style="padding:4px 8px; font-size:12px;" value="<?= e((string)$pp6['advisor_comment']) ?>" placeholder="ความเห็นครูที่ปรึกษา...">
                                 </td>
                                 <td class="text-center">
-                                    <a href="pp6_print.php?student_id=<?= rawurlencode($sid) ?>&semester=<?= rawurlencode($semester) ?>&year=<?= rawurlencode($acadYear) ?>" target="_blank" class="btn btn-primary btn-sm">
-                                        <?= svg_icon('print', 13) ?> ปพ.6
-                                    </a>
+                                    <div style="display:inline-flex; flex-direction:column; gap:4px; width:100%;">
+                                        <a href="<?= e($stuDossierHref) ?>" class="btn btn-secondary btn-sm" title="แก้ไขประวัติ มาร์คดูแล บันทึกพฤติกรรม/ขอคำปรึกษา และเยี่ยมบ้าน">
+                                            <?= svg_icon('user', 12) ?> ประวัติ/มาร์ค/เยี่ยม
+                                        </a>
+                                        <a href="pp6_print.php?student_id=<?= rawurlencode($sid) ?>&semester=<?= rawurlencode($semester) ?>&year=<?= rawurlencode($acadYear) ?>" target="_blank" class="btn btn-primary btn-sm">
+                                            <?= svg_icon('print', 12) ?> พิมพ์ ปพ.6
+                                        </a>
+                                    </div>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -440,6 +563,21 @@ document.getElementById('btnFillDefaultPp6')?.addEventListener('click', function
     if (!confirm('ตั้งค่า "ดีเยี่ยม" (อ่านคิดวิเคราะห์/คุณลักษณะ) และ "ผ่าน" (กิจกรรมพัฒนาผู้เรียน) ให้ทุกคนในห้องนี้?')) return;
     document.querySelectorAll('.pp6-lvl').forEach(function (el) { el.value = 'ดีเยี่ยม'; });
     document.querySelectorAll('.pp6-pass').forEach(function (el) { el.value = 'ผ่าน'; });
+});
+document.querySelectorAll('.hr-filter-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        var f = btn.getAttribute('data-filter') || 'all';
+        document.querySelectorAll('.hr-filter-btn').forEach(function (b) {
+            b.className = 'btn ' + (b === btn ? 'btn-primary' : 'btn-secondary') + ' btn-sm hr-filter-btn';
+        });
+        document.querySelectorAll('.hr-stu-row').forEach(function (tr) {
+            var show = true;
+            if (f === 'fail') show = tr.getAttribute('data-fail') === '1';
+            else if (f === 'marked') show = tr.getAttribute('data-marked') === '1';
+            else if (f === 'unvisited') show = tr.getAttribute('data-visited') === '0';
+            tr.style.display = show ? '' : 'none';
+        });
+    });
 });
 </script>
 

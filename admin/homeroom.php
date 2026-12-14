@@ -230,7 +230,7 @@ render_admin_layout_start('กำหนดครูที่ปรึกษา�
                     <th class="text-center" style="width:95px;">นักเรียน</th>
                     <th>ครูที่ปรึกษาประจำห้อง</th>
                     <th style="width:270px;">เพิ่มครูด่วนให้ห้องนี้</th>
-                    <th class="text-center" style="width:155px;">พิมพ์ ปพ.6</th>
+                    <th class="text-center" style="width:225px;">พิมพ์เอกสารประจำห้อง</th>
                 </tr>
             </thead>
             <tbody>
@@ -286,9 +286,17 @@ render_admin_layout_start('กำหนดครูที่ปรึกษา�
                                 </form>
                             </td>
                             <td class="text-center">
-                                <a href="../teacher/pp6_print.php?level=<?= rawurlencode($lv) ?>&room=<?= rawurlencode($rm) ?>&semester=<?= rawurlencode($semester) ?>&year=<?= rawurlencode($acadYear) ?>" target="_blank" class="btn btn-secondary btn-sm">
-                                    <?= svg_icon('print', 13) ?> พิมพ์ ปพ.6 ทั้งห้อง
-                                </a>
+                                <div style="display:inline-flex; gap:4px; flex-wrap:wrap; justify-content:center;">
+                                    <a href="../teacher/pp6_print.php?level=<?= rawurlencode($lv) ?>&room=<?= rawurlencode($rm) ?>&semester=<?= rawurlencode($semester) ?>&year=<?= rawurlencode($acadYear) ?>" target="_blank" class="btn btn-primary btn-sm">
+                                        <?= svg_icon('print', 12) ?> ปพ.6
+                                    </a>
+                                    <a href="../teacher/homeroom_roster_print.php?level=<?= rawurlencode($lv) ?>&room=<?= rawurlencode($rm) ?>&semester=<?= rawurlencode($semester) ?>&year=<?= rawurlencode($acadYear) ?>" target="_blank" class="btn btn-secondary btn-sm">
+                                        <?= svg_icon('list', 12) ?> รายชื่อ
+                                    </a>
+                                    <a href="../teacher/homeroom_visit_print.php?level=<?= rawurlencode($lv) ?>&room=<?= rawurlencode($rm) ?>&semester=<?= rawurlencode($semester) ?>&year=<?= rawurlencode($acadYear) ?>" target="_blank" class="btn btn-secondary btn-sm">
+                                        <?= svg_icon('home', 12) ?> เยี่ยมบ้าน
+                                    </a>
+                                </div>
                             </td>
                         </tr>
                     <?php endforeach; ?>

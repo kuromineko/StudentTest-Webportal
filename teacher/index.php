@@ -185,6 +185,12 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
             <a href="homeroom.php?<?= e($firstHrIdQ) ?>" class="btn btn-primary btn-sm">
                 <?= svg_icon('users', 14) ?> เปิดระบบครูที่ปรึกษา
             </a>
+            <a href="homeroom_attendance.php?<?= e($firstHrIdQ) ?>" class="btn btn-secondary btn-sm">
+                <?= svg_icon('check_circle', 14) ?> เช็คชื่อโฮมรูม
+            </a>
+            <a href="homeroom_roster_print.php?<?= e($firstPp6Q) ?>" target="_blank" class="btn btn-secondary btn-sm">
+                <?= svg_icon('list', 14) ?> พิมพ์รายชื่อห้อง
+            </a>
             <a href="pp6_print.php?<?= e($firstPp6Q) ?>" target="_blank" class="btn btn-success btn-sm">
                 <?= svg_icon('print', 14) ?> พิมพ์ ปพ.6 ทั้งห้อง
             </a>
