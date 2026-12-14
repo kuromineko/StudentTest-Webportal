@@ -154,7 +154,7 @@ $docTitle      = count($students) === 1
         <?php render_print_font_face(); ?>
         :root { --ink:#0F172A; --navy:#1B3B6F; --muted:#475569; --line:#334155; --soft:#F1F5F9; }
         * { box-sizing: border-box; }
-        body { margin:0; background:#DCE3EC; color:var(--ink); font-family:'Sarabun',Tahoma,sans-serif; font-size:10.8pt; line-height:1.36; }
+        body { margin:0; background:#DCE3EC; color:var(--ink); font-family:'Sarabun',Tahoma,sans-serif; font-size:10.8pt; line-height:1.45; }
         .toolbar {
             position:sticky; top:0; z-index:20; background:#102A54; color:#fff;
             padding:10px 20px; border-bottom:3px solid #C9A227;
@@ -209,10 +209,30 @@ $docTitle      = count($students) === 1
 </div>
 
 <div class="sheet-wrap">
-<?php foreach ($students as $idx => $st): ?>
+<?php
+$emptyProf = [
+    'nickname'          => '',
+    'gender'            => '',
+    'birth_date'        => '',
+    'blood_type'        => '',
+    'phone'             => '',
+    'address'           => '',
+    'parent_name'       => '',
+    'parent_relation'   => '',
+    'parent_phone'      => '',
+    'parent_occupation' => '',
+    'family_status'     => '',
+    'household_income'  => '',
+    'travel_method'     => '',
+    'health_allergies'  => '',
+    'special_talent'    => '',
+    'care_tag'          => 'normal',
+    'care_summary'      => '',
+];
+foreach ($students as $idx => $st): ?>
     <?php
     $sid   = (string)$st['student_id'];
-    $prof  = $profiles[$sid] ?? [];
+    $prof  = array_merge($emptyProf, $profiles[$sid] ?? []);
     $hv    = $latestVisits[$sid] ?? null;
     $stRm  = $st['level'] . ($st['room'] !== '' ? '/' . $st['room'] : '');
     $tag   = strtolower((string)($prof['care_tag'] ?? 'normal'));

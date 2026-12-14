@@ -122,7 +122,7 @@ $docTitle     = count($students) === 1
             color: var(--ink);
             font-family: 'Sarabun', Tahoma, sans-serif;
             font-size: 11pt;
-            line-height: 1.35;
+            line-height: 1.44;
         }
         .toolbar {
             position: sticky; top: 0; z-index: 20;

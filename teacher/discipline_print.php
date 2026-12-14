@@ -979,7 +979,7 @@ $autoReason = $reasonInput !== ''
             </div>
             <div>
                 <div class="sig-line">ลงชื่อ ....................................................</div>
-                <div>( <?= e($stuProf['parent_name'] ?? '............................................') ?> )</div>
+                <div>( <?= e(!empty($stuProf['parent_name']) ? (string)$stuProf['parent_name'] : '............................................') ?> )</div>
                 <div>ผู้ปกครองรับทราบ</div>
             </div>
         </div>
