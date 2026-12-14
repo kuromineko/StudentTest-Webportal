@@ -147,7 +147,7 @@ $docTitle      = 'ใบรายงานผลการเรียนแล�
             width: 210mm; min-height: 280mm; margin: 0 auto; background: #fff; padding: 13mm 15mm;
             box-shadow: 0 12px 34px rgba(15,23,42,0.22); border: 1px solid #CBD5E1;
             display: flex; flex-direction: column;
-            font-family: 'Sarabun', 'THSarabunScaled', Tahoma, sans-serif;
+            font-family: 'THSarabunScaled', 'TH SarabunPSK', 'TH Sarabun New', 'Sarabun', Tahoma, sans-serif;
             font-size: 10.5pt; line-height: 1.4;
         }
         .meta-top {

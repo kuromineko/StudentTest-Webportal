@@ -375,7 +375,7 @@ $accent   = sanitize_hex_color($s['theme_accent'] ?? '#C9A227', '#C9A227');
             display: flex;
             flex-direction: column;
             position: relative;
-            font-family: 'Sarabun', 'THSarabunScaled', Tahoma, sans-serif;
+            font-family: 'THSarabunScaled', 'TH SarabunPSK', 'TH Sarabun New', 'Sarabun', Tahoma, sans-serif;
             font-size: 10.8pt;
             line-height: 1.42;
         }

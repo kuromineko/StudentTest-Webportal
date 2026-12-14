@@ -106,7 +106,7 @@ $docTitle     = count($students) === 1
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
-        <?= render_print_font_face() ?>
+        <?php render_print_font_face(); ?>
         :root {
             --ink: #0F172A;
             --navy: #1B3B6F;
@@ -120,7 +120,7 @@ $docTitle     = count($students) === 1
             margin: 0;
             background: #DCE3EC;
             color: var(--ink);
-            font-family: 'Sarabun', 'THSarabunScaled', Tahoma, sans-serif;
+            font-family: 'Sarabun', Tahoma, sans-serif;
             font-size: 11pt;
             line-height: 1.35;
         }
@@ -151,6 +151,7 @@ $docTitle     = count($students) === 1
             box-shadow: 0 12px 32px rgba(15,23,42,0.22);
             page-break-after: always;
             break-after: page;
+            font-family: 'THSarabunScaled', 'TH SarabunPSK', 'TH Sarabun New', 'Sarabun', Tahoma, sans-serif;
         }
         .a4-sheet:last-child { page-break-after: auto; break-after: auto; }
         .doc-top-meta {

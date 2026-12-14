@@ -48,21 +48,83 @@ function render_head(string $pageTitle, string $assetPrefix = ''): void
  * Shared @font-face fallback for A4 official printouts:
  * Scales local TH SarabunPSK / TH Sarabun New (145%) so offline Windows prints match Google Fonts Sarabun 1:1.
  */
-function render_print_font_face(): void
+function render_print_font_face(?string $prefix = null): void
 {
+    if ($prefix === null) {
+        $bt = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 1);
+        $callerFile = !empty($bt[0]['file']) ? (string)$bt[0]['file'] : (string)($_SERVER['SCRIPT_FILENAME'] ?? '');
+        $callerDir  = $callerFile !== '' ? realpath(dirname($callerFile)) : false;
+        $rootDir    = realpath(ST_ROOT);
+        $prefix     = ($callerDir !== false && $rootDir !== false && $callerDir !== $rootDir) ? '../' : '';
+    }
+    $f = $prefix . 'assets/fonts/';
     echo "@font-face {\n"
         . "    font-family: 'THSarabunScaled';\n"
-        . "    src: local('TH SarabunPSK'), local('TH Sarabun New');\n"
+        . "    src: local('TH SarabunPSK'), local('TH Sarabun New'),\n"
+        . "         url('{$f}thsarabunnew-webfont.woff') format('woff'),\n"
+        . "         url('{$f}thsarabunnew-webfont.ttf') format('truetype');\n"
         . "    font-weight: 400;\n"
         . "    font-style: normal;\n"
+        . "    font-display: swap;\n"
         . "    size-adjust: 145%;\n"
         . "}\n"
         . "@font-face {\n"
         . "    font-family: 'THSarabunScaled';\n"
-        . "    src: local('TH SarabunPSK Bold'), local('TH Sarabun New Bold'), local('TH SarabunPSK');\n"
+        . "    src: local('TH SarabunPSK Bold'), local('TH Sarabun New Bold'),\n"
+        . "         url('{$f}thsarabunnew_bold-webfont.woff') format('woff'),\n"
+        . "         url('{$f}thsarabunnew_bold-webfont.ttf') format('truetype');\n"
+        . "    font-weight: 600;\n"
+        . "    font-style: normal;\n"
+        . "    font-display: swap;\n"
+        . "    size-adjust: 145%;\n"
+        . "}\n"
+        . "@font-face {\n"
+        . "    font-family: 'THSarabunScaled';\n"
+        . "    src: local('TH SarabunPSK Bold'), local('TH Sarabun New Bold'),\n"
+        . "         url('{$f}thsarabunnew_bold-webfont.woff') format('woff'),\n"
+        . "         url('{$f}thsarabunnew_bold-webfont.ttf') format('truetype');\n"
         . "    font-weight: 700;\n"
         . "    font-style: normal;\n"
+        . "    font-display: swap;\n"
         . "    size-adjust: 145%;\n"
+        . "}\n"
+        . "@font-face {\n"
+        . "    font-family: 'THSarabunScaled';\n"
+        . "    src: local('TH SarabunPSK Italic'), local('TH Sarabun New Italic'),\n"
+        . "         url('{$f}thsarabunnew_italic-webfont.woff') format('woff'),\n"
+        . "         url('{$f}thsarabunnew_italic-webfont.ttf') format('truetype');\n"
+        . "    font-weight: 400;\n"
+        . "    font-style: italic;\n"
+        . "    font-display: swap;\n"
+        . "    size-adjust: 145%;\n"
+        . "}\n"
+        . "@font-face {\n"
+        . "    font-family: 'THSarabunScaled';\n"
+        . "    src: local('TH SarabunPSK Bold Italic'), local('TH Sarabun New Bold Italic'),\n"
+        . "         url('{$f}thsarabunnew_bolditalic-webfont.woff') format('woff'),\n"
+        . "         url('{$f}thsarabunnew_bolditalic-webfont.ttf') format('truetype');\n"
+        . "    font-weight: 700;\n"
+        . "    font-style: italic;\n"
+        . "    font-display: swap;\n"
+        . "    size-adjust: 145%;\n"
+        . "}\n"
+        . "@font-face {\n"
+        . "    font-family: 'TH SarabunPSK';\n"
+        . "    src: local('TH SarabunPSK'), local('TH Sarabun New'),\n"
+        . "         url('{$f}thsarabunnew-webfont.woff') format('woff'),\n"
+        . "         url('{$f}thsarabunnew-webfont.ttf') format('truetype');\n"
+        . "    font-weight: 400;\n"
+        . "    font-style: normal;\n"
+        . "    font-display: swap;\n"
+        . "}\n"
+        . "@font-face {\n"
+        . "    font-family: 'TH SarabunPSK';\n"
+        . "    src: local('TH SarabunPSK Bold'), local('TH Sarabun New Bold'),\n"
+        . "         url('{$f}thsarabunnew_bold-webfont.woff') format('woff'),\n"
+        . "         url('{$f}thsarabunnew_bold-webfont.ttf') format('truetype');\n"
+        . "    font-weight: 700;\n"
+        . "    font-style: normal;\n"
+        . "    font-display: swap;\n"
         . "}\n";
 }
 

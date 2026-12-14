@@ -243,7 +243,7 @@ $baseQuery = 'es_id=' . $esId . '&room=' . rawurlencode($roomFilter);
             border: 1px solid #CBD5E1;
             display: flex;
             flex-direction: column;
-            font-family: 'Sarabun', 'THSarabunScaled', Tahoma, sans-serif;
+            font-family: 'THSarabunScaled', 'TH SarabunPSK', 'TH Sarabun New', 'Sarabun', Tahoma, sans-serif;
             font-size: 10.5pt;
             line-height: 1.42;
         }

@@ -116,10 +116,10 @@ $multiAdvisor = count($advisorList) >= 2;
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
-        <?= render_print_font_face() ?>
+        <?php render_print_font_face(); ?>
         :root { --ink:#0F172A; --navy:#1B3B6F; --muted:#475569; --line:#334155; }
         * { box-sizing: border-box; }
-        body { margin:0; background:#DCE3EC; color:var(--ink); font-family:'Sarabun','THSarabunScaled',Tahoma,sans-serif; font-size:10.5pt; line-height:1.3; }
+        body { margin:0; background:#DCE3EC; color:var(--ink); font-family:'Sarabun',Tahoma,sans-serif; font-size:10.5pt; line-height:1.3; }
         .toolbar {
             position:sticky; top:0; z-index:20; background:#102A54; color:#fff;
             padding:10px 18px; border-bottom:3px solid #C9A227;
@@ -138,6 +138,7 @@ $multiAdvisor = count($advisorList) >= 2;
             min-height: <?= $isLandscape ? '210mm' : '297mm' ?>;
             margin:0 auto; background:#fff; padding:10mm 12mm;
             box-shadow:0 12px 32px rgba(15,23,42,0.22);
+            font-family:'THSarabunScaled','TH SarabunPSK','TH Sarabun New','Sarabun',Tahoma,sans-serif;
         }
         .doc-top-meta { display:flex; justify-content:space-between; font-size:8.8pt; color:var(--muted); margin-bottom:2px; }
         .doc-header { text-align:center; border-bottom:2px solid var(--navy); padding-bottom:5px; margin-bottom:8px; }

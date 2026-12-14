@@ -231,19 +231,19 @@ $autoReason = $reasonInput !== ''
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
-        <?= render_print_font_face() ?>
+        <?php render_print_font_face(); ?>
         :root { --ink:#000000; --navy:#1B3B6F; --muted:#475569; --line:#334155; --soft:#F1F5F9; }
         * { box-sizing:border-box; }
         body {
             margin:0; background:#DCE3EC; color:var(--ink);
-            font-family:'Sarabun','THSarabunScaled',Tahoma,sans-serif;
+            font-family:'Sarabun',Tahoma,sans-serif;
             font-size:11.5pt; line-height:1.48;
         }
         .toolbar {
             position:sticky; top:0; z-index:20; background:#102A54; color:#fff;
             padding:10px 16px; border-bottom:3px solid #C9A227;
             display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
-            font-size:12.5px;
+            font-size:12.5px; font-family:'Sarabun',Tahoma,sans-serif;
         }
         .toolbar-form { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
         .toolbar select, .toolbar input {
@@ -263,6 +263,7 @@ $autoReason = $reasonInput !== ''
             box-shadow:0 12px 32px rgba(15,23,42,0.22);
             position:relative;
             page-break-after:always; break-after:page;
+            font-family:'THSarabunScaled','TH SarabunPSK','TH Sarabun New','Sarabun',Tahoma,sans-serif;
         }
         .a4-sheet:last-child { page-break-after:auto; break-after:auto; }
         .a4-sheet.report-pad { padding:12mm 14mm; }
@@ -777,9 +778,9 @@ $autoReason = $reasonInput !== ''
             <span class="circle-opt"><span class="circle-box"></span> ไม่สะดวกร่วมประชุม</span>
         </div>
 
-        <div style="margin-left:78mm; text-align:center; line-height:1.8;">
-            <div>ลงชื่อ .................................................................... ผู้ปกครอง</div>
-            <div>วันที่ ....................................................................</div>
+        <div style="margin-left:68mm; text-align:center; line-height:1.8;">
+            <div style="white-space:nowrap;">ลงชื่อ .................................................... ผู้ปกครอง</div>
+            <div style="white-space:nowrap;">วันที่ ........................................................</div>
         </div>
 
         <div style="text-align:center; margin-top:6mm; font-weight:700; text-decoration:underline; font-size:10.8pt;">

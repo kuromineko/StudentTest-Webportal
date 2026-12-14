@@ -107,7 +107,7 @@ $printedAt     = date('Y-m-d H:i:s');
             width: 297mm; min-height: 198mm; margin: 0 auto; background: #fff; padding: 10mm 12mm;
             box-shadow: 0 12px 34px rgba(15,23,42,0.22); border: 1px solid #CBD5E1;
             display: flex; flex-direction: column;
-            font-family: 'Sarabun', 'THSarabunScaled', Tahoma, sans-serif;
+            font-family: 'THSarabunScaled', 'TH SarabunPSK', 'TH Sarabun New', 'Sarabun', Tahoma, sans-serif;
             font-size: 10pt; line-height: 1.35;
         }
         .official-header {

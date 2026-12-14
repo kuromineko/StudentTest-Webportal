@@ -151,10 +151,10 @@ $docTitle      = count($students) === 1
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
-        <?= render_print_font_face() ?>
+        <?php render_print_font_face(); ?>
         :root { --ink:#0F172A; --navy:#1B3B6F; --muted:#475569; --line:#334155; --soft:#F1F5F9; }
         * { box-sizing: border-box; }
-        body { margin:0; background:#DCE3EC; color:var(--ink); font-family:'Sarabun','THSarabunScaled',Tahoma,sans-serif; font-size:10.8pt; line-height:1.36; }
+        body { margin:0; background:#DCE3EC; color:var(--ink); font-family:'Sarabun',Tahoma,sans-serif; font-size:10.8pt; line-height:1.36; }
         .toolbar {
             position:sticky; top:0; z-index:20; background:#102A54; color:#fff;
             padding:10px 20px; border-bottom:3px solid #C9A227;
@@ -168,6 +168,7 @@ $docTitle      = count($students) === 1
             width:210mm; min-height:297mm; margin:0 auto 22px; background:#fff;
             padding:11mm 13mm 12mm; box-shadow:0 12px 32px rgba(15,23,42,0.22);
             page-break-after:always; break-after:page;
+            font-family:'THSarabunScaled','TH SarabunPSK','TH Sarabun New','Sarabun',Tahoma,sans-serif;
         }
         .a4-sheet:last-child { page-break-after:auto; break-after:auto; }
         .doc-top-meta { display:flex; justify-content:space-between; font-size:8.8pt; color:var(--muted); margin-bottom:2px; }

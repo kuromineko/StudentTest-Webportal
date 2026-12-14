@@ -115,7 +115,7 @@ $printedAt     = date('Y-m-d H:i:s');
         .tbtn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 6px; font-family: inherit; font-size: 13px; font-weight: 700; text-decoration: none; cursor: pointer; border: 1px solid rgba(255,255,255,0.28); background: rgba(255,255,255,0.12); color: #fff; }
         .tbtn-gold { background: <?= e($accent) ?>; color: #1A1200; border-color: <?= e($accent) ?>; }
         .stage { padding: 22px 14px 44px; overflow-x: auto; }
-        .a4-sheet { width: 210mm; min-height: 277mm; margin: 0 auto; background: #fff; padding: 11mm 13mm; box-shadow: 0 12px 34px rgba(15,23,42,0.22); border: 1px solid #CBD5E1; display: flex; flex-direction: column; font-family: 'Sarabun', 'THSarabunScaled', Tahoma, sans-serif; font-size: 10pt; line-height: 1.4; }
+        .a4-sheet { width: 210mm; min-height: 277mm; margin: 0 auto; background: #fff; padding: 11mm 13mm; box-shadow: 0 12px 34px rgba(15,23,42,0.22); border: 1px solid #CBD5E1; display: flex; flex-direction: column; font-family: 'THSarabunScaled', 'TH SarabunPSK', 'TH Sarabun New', 'Sarabun', Tahoma, sans-serif; font-size: 10pt; line-height: 1.4; }
         .doc-meta-top { display: flex; justify-content: space-between; font-size: 8.5pt; color: #475569; margin-bottom: 4px; }
         .official-header { text-align: center; padding-bottom: 8px; margin-bottom: 10px; border-bottom: 2.5px solid <?= e($primary) ?>; position: relative; }
         .official-header::after { content: ''; position: absolute; left: 0; right: 0; bottom: -5px; height: 1.5px; background: <?= e($accent) ?>; }

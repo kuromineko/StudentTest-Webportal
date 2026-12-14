@@ -105,7 +105,7 @@ $blankCols   = ($mode === 'score_10') ? 10 : (($mode === 'score_5') ? 5 : (($mod
             background: #fff; padding: 11mm 13mm;
             box-shadow: 0 12px 34px rgba(15,23,42,0.22); border: 1px solid #CBD5E1;
             display: flex; flex-direction: column;
-            font-family: 'Sarabun', 'THSarabunScaled', Tahoma, sans-serif;
+            font-family: 'THSarabunScaled', 'TH SarabunPSK', 'TH Sarabun New', 'Sarabun', Tahoma, sans-serif;
             font-size: 10.5pt; line-height: 1.4;
         }
         .doc-meta-top { display: flex; justify-content: space-between; font-size: 8.8pt; color: #475569; margin-bottom: 4px; }

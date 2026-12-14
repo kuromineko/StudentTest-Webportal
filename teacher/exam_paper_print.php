@@ -121,6 +121,7 @@ $officialCoverRules = [
     <title><?= $mode === 'key' ? 'ใบเฉลยข้อสอบ_' : 'กระดาษคำถาม_' ?><?= e($subjectCode) ?></title>
     <link rel="icon" type="image/x-icon" href="../assets/img/favicon.ico">
     <style>
+        <?php render_print_font_face(); ?>
         @page { size: A4 portrait; margin: 0; }
         * { box-sizing: border-box; }
         body {
@@ -158,6 +159,7 @@ $officialCoverRules = [
             box-shadow: 0 10px 28px rgba(0,0,0,0.18);
             page-break-after: always;
             break-after: page;
+            font-family: 'THSarabunScaled', 'TH SarabunPSK', 'TH Sarabun New', Tahoma, sans-serif;
         }
         .fixed-page:last-child {
             page-break-after: auto;
