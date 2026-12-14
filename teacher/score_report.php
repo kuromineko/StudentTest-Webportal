@@ -11,8 +11,8 @@ $esId          = isset($_GET['es_id']) ? (int)$_GET['es_id'] : 0;
 $activeSubject = resolve_teacher_exam_subject($esId, $teacher);
 
 if (!$activeSubject) {
-    set_flash('warning', 'ยังไม่มีรายวิชาที่ได้รับมอบหมายให้คุณ กรุณาติดต่อฝ่ายวิชาการ');
-    redirect('index.php');
+    set_flash('info', 'กรุณาเปิดชุดข้อสอบของรายวิชาที่ท่านสอนก่อนดูรายงานผลคะแนนสอบ');
+    redirect('exam_submit.php');
 }
 
 $esId        = (int)$activeSubject['id'];

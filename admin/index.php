@@ -10,8 +10,9 @@ $teachersTotal = (int)$pdo->query('SELECT COUNT(*) FROM teachers')->fetchColumn(
 $studentsTotal = (int)$pdo->query('SELECT COUNT(*) FROM students')->fetchColumn();
 $resultsTotal  = (int)$pdo->query('SELECT COUNT(*) FROM exam_results')->fetchColumn();
 $gradeTotal    = (int)$pdo->query('SELECT COUNT(*) FROM grade_structures')->fetchColumn();
-$gradePending  = (int)$pdo->query('SELECT COUNT(*) FROM grade_structures WHERE is_published = 0')->fetchColumn();
-$annActive     = (int)$pdo->query('SELECT COUNT(*) FROM announcements WHERE is_active = 1')->fetchColumn();
+$gradePending       = (int)$pdo->query('SELECT COUNT(*) FROM grade_structures WHERE is_published = 0')->fetchColumn();
+$examPendingReview  = (int)$pdo->query("SELECT COUNT(*) FROM exam_subjects WHERE submission_status = 'submitted'")->fetchColumn();
+$annActive          = (int)$pdo->query('SELECT COUNT(*) FROM announcements WHERE is_active = 1')->fetchColumn();
 
 $recentLogs = $pdo->query('SELECT * FROM import_logs ORDER BY id DESC LIMIT 8')->fetchAll();
 
@@ -72,10 +73,10 @@ render_admin_layout_start('ภาพรวมระบบ (Dashboard)', 'dashboa
     </div>
     <div class="step-card">
         <div class="step-num">3</div>
-        <h3>งานจัดสอบ &amp; ตรวจ OMR</h3>
-        <p style="margin-bottom:14px;">สร้างโครงการสอบ มอบหมายวิชาให้ครู นำเข้าไฟล์ .STDB จากโปรแกรม Desktop และควบคุมการประกาศผลสอบ</p>
+        <h3>งานจัดสอบ &amp; รับข้อสอบจากครู</h3>
+        <p style="margin-bottom:14px;">เปิดรอบการสอบ ตรวจรับ/อนุมัติข้อสอบที่ครูส่งเข้ามา (รอตรวจรับ <?= number_format($examPendingReview) ?> วิชา) พิมพ์ต้นฉบับข้อสอบและควบคุมการประกาศผล</p>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <a href="projects.php" class="btn btn-secondary btn-sm"><?= svg_icon('clipboard', 14) ?> โครงการสอบ</a>
+            <a href="projects.php" class="btn <?= $examPendingReview > 0 ? 'btn-success' : 'btn-secondary' ?> btn-sm"><?= svg_icon('clipboard', 14) ?> รับข้อสอบจากครู<?= $examPendingReview > 0 ? ' (' . $examPendingReview . ')' : '' ?></a>
             <a href="import.php" class="btn btn-secondary btn-sm"><?= svg_icon('upload', 14) ?> นำเข้า .STDB</a>
         </div>
     </div>

@@ -12,7 +12,7 @@ render_admin_layout_start('เกี่ยวกับระบบและผ�
             <img src="../assets/img/app-icon.png" alt="StudentTest Icon" style="width:82px; height:82px; border-radius:18px; box-shadow:0 10px 24px rgba(0,0,0,0.28); flex-shrink:0;">
             <div style="flex:1; min-width:240px;">
                 <div style="display:inline-flex; align-items:center; gap:6px; background:rgba(255,255,255,0.14); border:1px solid rgba(255,255,255,0.26); padding:4px 12px; border-radius:999px; font-size:12px; color:#FFE79A; font-weight:600; margin-bottom:8px;">
-                    <?= svg_icon('verified', 14) ?> Open Source Software · MIT License · Version 2.3.0 (All-in-One)
+                    <?= svg_icon('verified', 14) ?> Open Source Software · MIT License · Version 2.4.0 (All-in-One)
                 </div>
                 <h2 style="margin:0 0 6px; font-size:24px; color:#fff;">StudentTest &amp; StudentTest Web Portal</h2>
                 <p style="margin:0; font-size:14.5px; color:rgba(255,255,255,0.88);">

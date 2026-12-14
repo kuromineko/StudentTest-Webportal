@@ -9,8 +9,8 @@ $esId          = isset($_GET['es_id']) ? (int)$_GET['es_id'] : 0;
 $activeSubject = resolve_teacher_exam_subject($esId, $teacher);
 
 if (!$activeSubject) {
-    set_flash('warning', 'ยังไม่มีรายวิชาที่ได้รับมอบหมายให้คุณ กรุณาติดต่อฝ่ายวิชาการ');
-    redirect('index.php');
+    set_flash('info', 'กรุณาเปิดชุดข้อสอบและกำหนดจำนวนข้อสอบของรายวิชาที่ท่านสอนก่อนเริ่มสร้างชุดข้อสอบ');
+    redirect('exam_submit.php');
 }
 
 $esId        = (int)$activeSubject['id'];
@@ -264,10 +264,52 @@ render_teacher_layout_start('สร้างกระดาษคำถาม & 
             </select>
         </form>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <a href="exam_submit.php?focus=<?= $esId ?>" class="btn btn-secondary btn-sm">
+                <?= svg_icon('send', 14) ?> จัดการ/ส่งข้อสอบวิชาการ
+            </a>
             <a href="answer_sheet.php?es_id=<?= $esId ?>" class="btn btn-primary btn-sm">
                 <?= svg_icon('omr', 14) ?> ไปขั้นถัดไป: สร้างกระดาษคำตอบ OMR
             </a>
         </div>
+    </div>
+</div>
+
+<?php
+$curSubStatus = strtolower((string)($activeSubject['submission_status'] ?? 'draft'));
+$curSubMeta   = exam_submission_status_meta($curSubStatus);
+$curTotQ      = max(1, (int)$activeSubject['total_questions'] ?: ($bankCount > 0 ? min(100, $bankCount) : 20));
+$curDur       = max(10, (int)($activeSubject['exam_duration'] ?? $curExamMinutes));
+$curTNote     = trim((string)($activeSubject['teacher_note'] ?? ''));
+$curRevNote   = trim((string)($activeSubject['review_note'] ?? ''));
+?>
+<div class="card" style="margin-bottom:20px; border-left:4px solid <?= $curSubStatus === 'approved' ? 'var(--success)' : ($curSubStatus === 'revision' ? 'var(--danger)' : 'var(--accent)') ?>;">
+    <div class="card-body" style="padding:14px 18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
+        <div>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <strong>สถานะส่งข้อสอบให้ฝ่ายวิชาการ:</strong>
+                <span class="badge <?= e($curSubMeta['badge']) ?>"><?= e($curSubMeta['label']) ?></span>
+                <span style="font-size:13px; color:var(--text-muted);">จำนวนข้อที่กำหนด: <strong><?= $curTotQ ?> ข้อ</strong> (<?= $curDur ?> นาที) · เฉลย <?= count($savedSets) ?> ชุด</span>
+            </div>
+            <?php if ($curRevNote !== ''): ?>
+                <div style="font-size:13px; color:<?= $curSubStatus === 'revision' ? 'var(--danger)' : 'var(--success)' ?>; margin-top:4px;">
+                    <strong>หมายเหตุจากฝ่ายวิชาการ:</strong> <?= e($curRevNote) ?>
+                </div>
+            <?php endif; ?>
+        </div>
+        <?php if ($curSubStatus === 'draft' || $curSubStatus === 'revision'): ?>
+            <form method="post" action="exam_submit.php" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;" onsubmit="return confirm('ยืนยันส่งข้อสอบวิชานี้ (จำนวน <?= $curTotQ ?> ข้อ) ให้ฝ่ายวิชาการตรวจรับ?');">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="submit_to_admin">
+                <input type="hidden" name="es_id" value="<?= $esId ?>">
+                <input type="hidden" name="exam_duration" value="<?= $curDur ?>">
+                <input type="hidden" name="return_to" value="exam_paper">
+                <input type="number" name="total_questions" value="<?= $curTotQ ?>" min="1" max="100" class="form-control" style="width:78px; padding:6px 8px; text-align:center;" title="จำนวนข้อสอบที่จะส่ง">
+                <input type="text" name="teacher_note" value="<?= e($curTNote) ?>" class="form-control" style="width:220px; padding:6px 10px;" placeholder="หมายเหตุถึงฝ่ายวิชาการ (ถ้ามี)">
+                <button type="submit" class="btn btn-success btn-sm">
+                    <?= svg_icon('send', 14) ?> ส่งข้อสอบให้ฝ่ายวิชาการ
+                </button>
+            </form>
+        <?php endif; ?>
     </div>
 </div>
 

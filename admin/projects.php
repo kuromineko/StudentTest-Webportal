@@ -172,8 +172,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $find->execute([':name' => $pName, ':year' => $pYear, ':sem' => $pSem]);
             $newPid = (int)$find->fetchColumn();
 
-            set_flash('success', "สร้างโครงการสอบ \"{$pName} ({$pSem}/{$pYear})\" เรียบร้อยแล้ว สามารถเพิ่มรายวิชาและมอบหมายครูผู้สอนด้านล่างได้เลย");
+            set_flash('success', "สร้างโครงการสอบ \"{$pName} ({$pSem}/{$pYear})\" เรียบร้อยแล้ว ครูผู้สอนสามารถเลือกโครงการนี้เพื่อกำหนดจำนวนข้อสอบและกดส่งข้อสอบเข้ามาได้ทันที");
             redirect('projects.php?manage=' . $newPid . '#subjectManager');
+        } elseif ($action === 'approve_exam_subject' && $pid > 0) {
+            $esId    = (int)($_POST['exam_subject_id'] ?? 0);
+            $revNote = trim((string)($_POST['review_note'] ?? ''));
+            if ($esId > 0) {
+                $pdo->prepare("
+                    UPDATE exam_subjects
+                    SET submission_status = 'approved',
+                        reviewed_at       = :t,
+                        review_note       = :note
+                    WHERE id = :id AND portal_project_id = :pid
+                ")->execute([':t' => $now, ':note' => $revNote, ':id' => $esId, ':pid' => $pid]);
+                set_flash('success', 'อนุมัติรับข้อสอบเรียบร้อยแล้ว พร้อมจัดพิมพ์ข้อสอบและกระดาษคำตอบ OMR');
+            }
+            redirect('projects.php?manage=' . $pid . '#subjectManager');
+        } elseif ($action === 'approve_all_submitted' && $pid > 0) {
+            $stmt = $pdo->prepare("
+                UPDATE exam_subjects
+                SET submission_status = 'approved',
+                    reviewed_at       = :t
+                WHERE portal_project_id = :pid AND submission_status = 'submitted'
+            ");
+            $stmt->execute([':t' => $now, ':pid' => $pid]);
+            $cnt = $stmt->rowCount();
+            set_flash('success', "อนุมัติรับข้อสอบที่ครูส่งเข้ามาทั้งหมดเรียบร้อยแล้ว ({$cnt} รายวิชา)");
+            redirect('projects.php?manage=' . $pid . '#subjectManager');
+        } elseif ($action === 'request_revision' && $pid > 0) {
+            $esId    = (int)($_POST['exam_subject_id'] ?? 0);
+            $revNote = trim((string)($_POST['review_note'] ?? ''));
+            if ($revNote === '') {
+                $revNote = 'กรุณาตรวจสอบและแก้ไขข้อสอบแล้วส่งกลับมาใหม่อีกครั้ง';
+            }
+            if ($esId > 0) {
+                $pdo->prepare("
+                    UPDATE exam_subjects
+                    SET submission_status = 'revision',
+                        reviewed_at       = :t,
+                        review_note       = :note
+                    WHERE id = :id AND portal_project_id = :pid
+                ")->execute([':t' => $now, ':note' => $revNote, ':id' => $esId, ':pid' => $pid]);
+                set_flash('warning', 'ส่งข้อสอบกลับให้ครูผู้สอนแก้ไขพร้อมหมายเหตุเรียบร้อยแล้ว');
+            }
+            redirect('projects.php?manage=' . $pid . '#subjectManager');
         } elseif ($action === 'save_exam_subject' && $pid > 0) {
             $sCode  = trim((string)($_POST['subject_code'] ?? ''));
             $sName  = trim((string)($_POST['subject_name'] ?? ''));
@@ -206,8 +248,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $stmt = $pdo->prepare('
-                INSERT INTO exam_subjects (portal_project_id, subject_code, subject_name, class_level, teacher_code, teacher_name, total_questions)
-                VALUES (:pid, :code, :name, :lvl, :tcode, :tname, :total)
+                INSERT INTO exam_subjects (portal_project_id, subject_code, subject_name, class_level, teacher_code, teacher_name, total_questions, submission_status, created_by_role)
+                VALUES (:pid, :code, :name, :lvl, :tcode, :tname, :total, \'approved\', \'admin\')
                 ON CONFLICT(portal_project_id, subject_code, class_level) DO UPDATE SET
                     subject_name    = excluded.subject_name,
                     teacher_code    = excluded.teacher_code,
@@ -300,20 +342,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $projects = $pdo->query("
     SELECT ep.*,
            (SELECT COUNT(*) FROM exam_subjects es WHERE es.portal_project_id = ep.id) AS subj_count,
+           (SELECT COUNT(*) FROM exam_subjects es WHERE es.portal_project_id = ep.id AND es.submission_status = 'submitted') AS pending_review_count,
+           (SELECT COUNT(*) FROM exam_subjects es WHERE es.portal_project_id = ep.id AND es.submission_status = 'approved') AS approved_count,
            (SELECT COUNT(*) FROM exam_results er WHERE er.portal_project_id = ep.id) AS res_count,
            (SELECT COUNT(DISTINCT er.student_id) FROM exam_results er WHERE er.portal_project_id = ep.id) AS stu_count
     FROM exam_projects ep
     ORDER BY ep.academic_year DESC, ep.semester DESC, ep.id DESC
 ")->fetchAll();
 
-// โหลดคลังรายวิชาและครูผู้สอนสำหรับฟอร์มมอบหมายวิชา
+// โหลดคลังรายวิชาและครูผู้สอนสำหรับฟอร์มกรณีพิเศษ
 $masterSubjects = $pdo->query('SELECT subject_code, subject_name, class_level FROM subjects ORDER BY class_level, subject_code')->fetchAll();
 $masterTeachers = $pdo->query('SELECT teacher_code, first_name, last_name, is_active FROM teachers ORDER BY teacher_code')->fetchAll();
 
-// โหมดจัดการรายวิชา & มอบหมายครู (?manage=ID)
-$manageProjectId = isset($_GET['manage']) ? (int)$_GET['manage'] : 0;
-$manageProject   = null;
-$manageSubjects  = [];
+// โหมดตรวจรับข้อสอบ & จัดการรายวิชา (?manage=ID)
+$manageProjectId  = isset($_GET['manage']) ? (int)$_GET['manage'] : 0;
+$manageProject    = null;
+$manageSubjects   = [];
+$missingRegSubs   = [];
+$reviewCounts     = ['submitted' => 0, 'approved' => 0, 'revision' => 0, 'draft' => 0];
 if ($manageProjectId > 0) {
     foreach ($projects as $p) {
         if ((int)$p['id'] === $manageProjectId) {
@@ -324,6 +370,11 @@ if ($manageProjectId > 0) {
     if ($manageProject) {
         $msStmt = $pdo->prepare("
             SELECT es.*,
+                   (SELECT COUNT(*) FROM questions q WHERE q.subject_code = es.subject_code) AS bank_questions,
+                   (SELECT COUNT(*) FROM answer_keys ak
+                    WHERE ak.portal_project_id = es.portal_project_id
+                      AND ak.subject_code = es.subject_code
+                      AND ak.class_level = es.class_level) AS key_sets_count,
                    (
                        SELECT COUNT(*) FROM exam_results er
                        WHERE er.portal_project_id = es.portal_project_id
@@ -336,10 +387,52 @@ if ($manageProjectId > 0) {
                    ) AS target_students
             FROM exam_subjects es
             WHERE es.portal_project_id = :pid
-            ORDER BY es.class_level ASC, es.subject_code ASC
+            ORDER BY CASE es.submission_status
+                        WHEN 'submitted' THEN 1
+                        WHEN 'revision'  THEN 2
+                        WHEN 'approved'  THEN 3
+                        ELSE 4
+                     END ASC,
+                     es.submitted_at DESC,
+                     es.class_level ASC,
+                     es.subject_code ASC
         ");
         $msStmt->execute([':pid' => $manageProjectId]);
         $manageSubjects = $msStmt->fetchAll();
+
+        $existingEsKeys = [];
+        foreach ($manageSubjects as $ms) {
+            $st = strtolower((string)($ms['submission_status'] ?? 'draft'));
+            if (isset($reviewCounts[$st])) {
+                $reviewCounts[$st]++;
+            } else {
+                $reviewCounts['draft']++;
+            }
+            $existingEsKeys[strtolower((string)$ms['class_level'] . '|' . (string)$ms['subject_code'])] = true;
+        }
+
+        // เทียบกับทะเบียนลงทะเบียนเรียนของภาคเรียนเดียวกัน เพื่อดูว่าครูท่านใดยังไม่ส่งข้อสอบ
+        $regMissStmt = $pdo->prepare("
+            SELECT cr.class_level, cr.subject_code, MAX(cr.subject_name) AS subject_name,
+                   MAX(COALESCE(NULLIF(cr.group_name,''), sg.group_name, 'ไม่ระบุกลุ่มสาระ')) AS group_name,
+                   MAX(cr.teacher_code) AS teacher_code, MAX(cr.teacher_name) AS teacher_name,
+                   GROUP_CONCAT(DISTINCT cr.room) AS rooms_csv
+            FROM course_registrations cr
+            LEFT JOIN subject_groups sg ON sg.id = cr.group_id
+            WHERE cr.semester = :s AND cr.academic_year = :y
+            GROUP BY cr.class_level, cr.subject_code
+            ORDER BY cr.class_level ASC, cr.subject_code ASC
+        ");
+        $regMissStmt->execute([
+            ':s' => (string)$manageProject['semester'],
+            ':y' => (string)$manageProject['academic_year'],
+        ]);
+        foreach ($regMissStmt->fetchAll() as $rm) {
+            $mk = strtolower((string)$rm['class_level'] . '|' . (string)$rm['subject_code']);
+            if (!isset($existingEsKeys[$mk])) {
+                $missingRegSubs[] = $rm;
+            }
+        }
     }
 }
 
@@ -388,7 +481,7 @@ if ($inspectProjectId > 0) {
 
 $defaultThaiYear = (string)((int)date('Y') + 543);
 
-render_admin_layout_start('โครงการสอบ & มอบหมายรายวิชาให้ครู', 'projects');
+render_admin_layout_start('โครงการสอบ & กล่องรับข้อสอบจากครูผู้สอน', 'projects');
 ?>
 
 <!-- ส่วนที่ 1: สร้างโครงการสอบใหม่บนเว็บโดยตรง -->
@@ -447,7 +540,7 @@ render_admin_layout_start('โครงการสอบ & มอบหมา�
                 <tr>
                     <th>ภาคเรียน / ปีการศึกษา</th>
                     <th>ชื่อโครงการสอบ</th>
-                    <th class="text-center">รายวิชา</th>
+                    <th class="text-center">ข้อสอบที่ครูส่ง / อนุมัติ</th>
                     <th class="text-center">นักเรียนที่สอบ</th>
                     <th class="text-center">ผลคะแนน</th>
                     <th class="text-center">สถานะประกาศผล</th>
@@ -463,14 +556,25 @@ render_admin_layout_start('โครงการสอบ & มอบหมา�
                     </tr>
                 <?php else: ?>
                     <?php foreach ($projects as $p): ?>
-                        <?php $isPub = ((int)$p['is_published'] === 1); ?>
+                        <?php
+                        $isPub      = ((int)$p['is_published'] === 1);
+                        $pendRev    = (int)($p['pending_review_count'] ?? 0);
+                        $appRev     = (int)($p['approved_count'] ?? 0);
+                        ?>
                         <tr>
                             <td><strong><?= e($p['semester']) ?>/<?= e($p['academic_year']) ?></strong></td>
                             <td>
                                 <strong><?= e($p['project_name']) ?></strong>
                                 <div style="font-size:12px; color:var(--text-muted);">อัปเดต: <?= e(format_thai_datetime($p['imported_at'])) ?></div>
                             </td>
-                            <td class="text-center"><strong><?= number_format((int)$p['subj_count']) ?></strong> วิชา</td>
+                            <td class="text-center">
+                                <strong><?= number_format((int)$p['subj_count']) ?></strong> วิชา
+                                <?php if ($pendRev > 0): ?>
+                                    <div><span class="badge badge-fair" style="margin-top:3px;">รอตรวจรับ <?= $pendRev ?></span></div>
+                                <?php elseif ($appRev > 0): ?>
+                                    <div style="font-size:11.5px; color:var(--success);">อนุมัติแล้ว <?= $appRev ?></div>
+                                <?php endif; ?>
+                            </td>
                             <td class="text-center"><?= number_format((int)$p['stu_count']) ?> คน</td>
                             <td class="text-center"><strong><?= number_format((int)$p['res_count']) ?></strong></td>
                             <td class="text-center">
@@ -480,8 +584,8 @@ render_admin_layout_start('โครงการสอบ & มอบหมา�
                             </td>
                             <td class="text-center">
                                 <div style="display:inline-flex; gap:6px; flex-wrap:wrap; justify-content:center;">
-                                    <a href="projects.php?manage=<?= (int)$p['id'] ?>#subjectManager" class="btn btn-primary btn-sm">
-                                        <?= svg_icon('book', 14) ?> จัดการวิชา/ครู
+                                    <a href="projects.php?manage=<?= (int)$p['id'] ?>#subjectManager" class="btn <?= $pendRev > 0 ? 'btn-success' : 'btn-primary' ?> btn-sm">
+                                        <?= svg_icon('clipboard', 14) ?> ตรวจรับข้อสอบ<?= $pendRev > 0 ? ' (' . $pendRev . ')' : '' ?>
                                     </a>
                                     <a href="projects.php?inspect=<?= (int)$p['id'] ?>#scoreInspector" class="btn btn-secondary btn-sm">
                                         <?= svg_icon('eye', 14) ?> ดูคะแนน
@@ -519,142 +623,162 @@ render_admin_layout_start('โครงการสอบ & มอบหมา�
     </div>
 </div>
 
-<!-- ส่วนที่ 3: จัดการรายวิชาและมอบหมายครูผู้สอนในโครงการที่เลือก -->
+<!-- ส่วนที่ 3: กล่องตรวจรับข้อสอบที่ครูส่งเข้ามาในโครงการที่เลือก -->
 <?php if ($manageProject): ?>
 <div class="card" id="subjectManager" style="margin-bottom:22px;">
     <div class="card-header">
         <h2>
-            <?= svg_icon('book', 19) ?>
-            รายวิชาและครูผู้สอนในโครงการ: <?= e($manageProject['project_name']) ?> (<?= e($manageProject['semester']) ?>/<?= e($manageProject['academic_year']) ?>)
+            <?= svg_icon('clipboard', 19) ?>
+            กล่องตรวจรับข้อสอบจากครู: <?= e($manageProject['project_name']) ?> (<?= e($manageProject['semester']) ?>/<?= e($manageProject['academic_year']) ?>)
         </h2>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <form method="post" action="projects.php?manage=<?= (int)$manageProject['id'] ?>#subjectManager" style="display:inline;" onsubmit="return confirm('ดึงรายวิชาและครูผู้สอนทั้งหมดจากทะเบียนลงทะเบียนเรียน (<?= e($manageProject['semester']) ?>/<?= e($manageProject['academic_year']) ?>) เข้าโครงการสอบนี้?');">
-                <?= csrf_field() ?>
-                <input type="hidden" name="action" value="import_from_registrations">
-                <input type="hidden" name="project_id" value="<?= (int)$manageProject['id'] ?>">
-                <button type="submit" class="btn btn-success btn-sm">
-                    <?= svg_icon('download', 14) ?> ดึงวิชาจากทะเบียนลงทะเบียนเรียน (<?= e($manageProject['semester']) ?>/<?= e($manageProject['academic_year']) ?>)
-                </button>
-            </form>
+            <?php if ($reviewCounts['submitted'] > 0): ?>
+                <form method="post" action="projects.php?manage=<?= (int)$manageProject['id'] ?>#subjectManager" style="display:inline;" onsubmit="return confirm('ยืนยันอนุมัติรับข้อสอบที่ครูส่งเข้ามาทั้งหมด <?= $reviewCounts['submitted'] ?> รายวิชา?');">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="approve_all_submitted">
+                    <input type="hidden" name="project_id" value="<?= (int)$manageProject['id'] ?>">
+                    <button type="submit" class="btn btn-success btn-sm">
+                        <?= svg_icon('check_circle', 14) ?> อนุมัติทั้งหมดที่รอตรวจ (<?= $reviewCounts['submitted'] ?> วิชา)
+                    </button>
+                </form>
+            <?php endif; ?>
             <a href="projects.php" class="btn btn-secondary btn-sm">ปิดหน้าต่างนี้</a>
         </div>
     </div>
-    <div class="card-body" style="background:var(--surface-soft); border-bottom:1px solid var(--border);">
-        <form method="post" action="projects.php?manage=<?= (int)$manageProject['id'] ?>#subjectManager" id="assignSubjectForm">
-            <?= csrf_field() ?>
-            <input type="hidden" name="action" value="save_exam_subject">
-            <input type="hidden" name="project_id" value="<?= (int)$manageProject['id'] ?>">
 
-            <div class="form-grid-2" style="margin-bottom:12px;">
-                <div class="form-group" style="margin-bottom:0;">
-                    <label class="form-label">เลือกจากคลังรายวิชา (ช่วยกรอกอัตโนมัติ)</label>
-                    <select id="presetSubjectSelect" class="form-control">
-                        <option value="">-- เลือกรายวิชาจากคลัง หรือพิมพ์กำหนดเองด้านล่าง --</option>
-                        <?php foreach ($masterSubjects as $ms): ?>
-                            <option value="<?= e($ms['subject_code']) ?>"
-                                    data-name="<?= e($ms['subject_name']) ?>"
-                                    data-level="<?= e($ms['class_level']) ?>">
-                                <?= e($ms['subject_code']) ?> — <?= e($ms['subject_name']) ?><?= $ms['class_level'] !== '' ? ' (' . e($ms['class_level']) . ')' : '' ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div class="form-group" style="margin-bottom:0;">
-                    <label class="form-label">มอบหมายครูผู้สอน (จากรายชื่อครูในระบบ)</label>
-                    <select name="teacher_code" id="assignTeacherSelect" class="form-control">
-                        <option value="">-- เลือกครูผู้สอน --</option>
-                        <?php foreach ($masterTeachers as $mt): ?>
-                            <option value="<?= e($mt['teacher_code']) ?>">
-                                [<?= e($mt['teacher_code']) ?>] <?= e(trim($mt['first_name'] . ' ' . $mt['last_name'])) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                    <?php if (empty($masterTeachers)): ?>
-                        <div class="form-hint">ยังไม่มีรายชื่อครู <a href="master_data.php?tab=teachers" style="color:var(--primary); text-decoration:underline;">ไปเพิ่มครูผู้สอนที่นี่</a></div>
-                    <?php endif; ?>
-                </div>
-            </div>
-
-            <div style="display:grid; grid-template-columns:1fr 2fr 1fr 1fr auto; gap:10px; align-items:end;">
-                <div class="form-group" style="margin-bottom:0;">
-                    <label class="form-label">รหัสวิชา *</label>
-                    <input type="text" name="subject_code" id="assignSubjCode" class="form-control" required placeholder="เช่น ท21101">
-                </div>
-                <div class="form-group" style="margin-bottom:0;">
-                    <label class="form-label">ชื่อรายวิชา *</label>
-                    <input type="text" name="subject_name" id="assignSubjName" class="form-control" required placeholder="เช่น ภาษาไทยพื้นฐาน 1">
-                </div>
-                <div class="form-group" style="margin-bottom:0;">
-                    <label class="form-label">ระดับชั้น *</label>
-                    <input type="text" name="class_level" id="assignSubjLevel" list="projClassLevels" class="form-control" required placeholder="เช่น ม.1">
-                </div>
-                <div class="form-group" style="margin-bottom:0;">
-                    <label class="form-label">จำนวนข้อ/เต็ม *</label>
-                    <input type="number" name="total_questions" class="form-control" value="40" min="1" max="200" required>
-                </div>
-                <div>
-                    <button type="submit" class="btn btn-success" style="height:42px; white-space:nowrap;">
-                        <?= svg_icon('plus', 15) ?> เพิ่ม / มอบหมายวิชา
-                    </button>
-                </div>
-            </div>
-        </form>
-        <datalist id="projClassLevels">
-            <?php foreach ($classLevels as $cl): ?>
-                <option value="<?= e($cl) ?>"></option>
-            <?php endforeach; ?>
-        </datalist>
+    <!-- แถบสรุปสถานะการส่งข้อสอบของโครงการ -->
+    <div style="padding:12px 18px; background:var(--surface-soft); border-bottom:1px solid var(--border); display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <span class="badge badge-fair" style="padding:6px 10px;">รอตรวจรับ: <strong><?= $reviewCounts['submitted'] ?></strong> วิชา</span>
+            <span class="badge badge-published" style="padding:6px 10px;">อนุมัติแล้ว: <strong><?= $reviewCounts['approved'] ?></strong> วิชา</span>
+            <span class="badge badge-improve" style="padding:6px 10px;">ส่งกลับแก้ไข: <strong><?= $reviewCounts['revision'] ?></strong> วิชา</span>
+            <span class="badge badge-draft" style="padding:6px 10px;">ครูยังร่างอยู่: <strong><?= $reviewCounts['draft'] ?></strong> วิชา</span>
+            <span class="badge badge-draft" style="padding:6px 10px;">ยังไม่ส่ง (เทียบลงทะเบียนเรียน): <strong><?= count($missingRegSubs) ?></strong> วิชา</span>
+        </div>
+        <div style="font-size:12.5px; color:var(--text-muted);">
+            ครูผู้สอนจะเป็นผู้กำหนดจำนวนข้อสอบเองและกดส่งเข้ามาจากหน้า <strong>ระบบครู &rarr; เปิดชุดสอบ &amp; ส่งข้อสอบให้วิชาการ</strong>
+        </div>
     </div>
 
     <div class="table-responsive">
         <table class="data-table">
             <thead>
                 <tr>
-                    <th style="width:110px;">รหัสวิชา</th>
-                    <th>ชื่อรายวิชา</th>
-                    <th class="text-center" style="width:90px;">ระดับชั้น</th>
-                    <th>ครูผู้สอนที่รับผิดชอบ</th>
-                    <th class="text-center" style="width:100px;">คะแนนเต็ม</th>
-                    <th class="text-center" style="width:160px;">สถานะส่งผลสอบ</th>
-                    <th class="text-center" style="width:80px;">ลบ</th>
+                    <th style="width:185px;">รายวิชา / ระดับชั้น</th>
+                    <th style="width:160px;">ครูผู้สอน</th>
+                    <th class="text-center" style="width:115px;">จำนวนข้อ / เวลา</th>
+                    <th class="text-center" style="width:165px;">ต้นฉบับข้อสอบ &amp; OMR</th>
+                    <th style="width:190px;">สถานะส่งข้อสอบ</th>
+                    <th class="text-center" style="width:115px;">ผลสอบ</th>
+                    <th class="text-center" style="width:185px;">ตรวจรับ / จัดการ</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($manageSubjects)): ?>
-                    <tr><td colspan="7" class="text-center" style="padding:26px; color:var(--text-muted);">ยังไม่มีรายวิชาในโครงการสอบนี้ กรุณาเพิ่มรายวิชาด้านบน</td></tr>
+                    <tr>
+                        <td colspan="7" class="text-center" style="padding:32px; color:var(--text-muted);">
+                            ยังไม่มีครูผู้สอนส่งข้อสอบเข้ามาในโครงการนี้<br>
+                            แจ้งให้ครูเข้าสู่ระบบที่ <strong>ระบบครูผู้สอน &rarr; เปิดชุดสอบ &amp; ส่งข้อสอบให้วิชาการ</strong> เพื่อกำหนดจำนวนข้อและกดส่งเข้ามาได้เลย
+                        </td>
+                    </tr>
                 <?php else: ?>
                     <?php foreach ($manageSubjects as $es): ?>
                         <?php
-                        $graded = (int)$es['graded_count'];
-                        $target = (int)$es['target_students'];
+                        $esId      = (int)$es['id'];
+                        $graded    = (int)$es['graded_count'];
+                        $target    = (int)$es['target_students'];
+                        $bankQ     = (int)($es['bank_questions'] ?? 0);
+                        $keySets   = (int)($es['key_sets_count'] ?? 0);
+                        $totQ      = (int)$es['total_questions'];
+                        $durMin    = max(10, (int)($es['exam_duration'] ?? 60));
+                        $stCode    = strtolower((string)($es['submission_status'] ?? 'approved'));
+                        $stMeta    = exam_submission_status_meta($stCode);
+                        $tNote     = trim((string)($es['teacher_note'] ?? ''));
+                        $revNote   = trim((string)($es['review_note'] ?? ''));
+                        $subAt     = trim((string)($es['submitted_at'] ?? ''));
                         $hasScores = $graded > 0;
                         ?>
-                        <tr>
-                            <td><strong><?= e($es['subject_code']) ?></strong></td>
-                            <td><?= e($es['subject_name']) ?></td>
-                            <td class="text-center"><strong><?= e($es['class_level']) ?></strong></td>
+                        <tr style="<?= $stCode === 'submitted' ? 'background:#FFFBEB;' : ($stCode === 'revision' ? 'background:#FEF2F2;' : '') ?>">
+                            <td>
+                                <strong><?= e($es['subject_code']) ?></strong> — <?= e($es['subject_name']) ?>
+                                <div style="font-size:12px; color:var(--text-muted);">ระดับชั้น <strong><?= e($es['class_level']) ?></strong></div>
+                            </td>
                             <td>
                                 <?php if (!empty($es['teacher_code'])): ?>
                                     <span class="badge badge-fair" style="margin-right:4px;"><?= e($es['teacher_code']) ?></span>
                                 <?php endif; ?>
                                 <?= e($es['teacher_name'] ?: '-') ?>
                             </td>
-                            <td class="text-center"><?= (int)$es['total_questions'] ?> ข้อ</td>
                             <td class="text-center">
-                                <?php if ($hasScores): ?>
-                                    <span class="badge badge-published">ส่งผลแล้ว (<?= $graded ?><?= $target > 0 ? '/' . $target : '' ?> คน)</span>
-                                <?php else: ?>
-                                    <span class="badge badge-draft">รอผลสอบ<?= $target > 0 ? ' (0/' . $target . ')' : '' ?></span>
+                                <strong><?= $totQ ?> ข้อ</strong>
+                                <div style="font-size:11.5px; color:var(--text-muted);"><?= $durMin ?> นาที</div>
+                            </td>
+                            <td class="text-center">
+                                <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:4px;">คลัง <?= $bankQ ?> ข้อ · เฉลย <?= $keySets ?> ชุด</div>
+                                <div style="display:inline-flex; gap:4px; flex-wrap:wrap; justify-content:center;">
+                                    <?php if ($keySets > 0): ?>
+                                        <a href="../teacher/exam_paper_print.php?es_id=<?= $esId ?>&set=all&mode=paper&cover=1" target="_blank" class="btn btn-secondary btn-sm" style="padding:3px 7px; font-size:11.5px;" title="ดู/พิมพ์ต้นฉบับข้อสอบ A4">
+                                            <?= svg_icon('print', 12) ?> ข้อสอบ
+                                        </a>
+                                        <a href="../teacher/exam_paper_print.php?es_id=<?= $esId ?>&set=all&mode=key" target="_blank" class="btn btn-secondary btn-sm" style="padding:3px 7px; font-size:11.5px;" title="ดู/พิมพ์ใบเฉลย">
+                                            <?= svg_icon('key', 12) ?> เฉลย
+                                        </a>
+                                    <?php endif; ?>
+                                    <a href="../teacher/answer_sheet_print.php?es_id=<?= $esId ?>" target="_blank" class="btn btn-secondary btn-sm" style="padding:3px 7px; font-size:11.5px;" title="พิมพ์กระดาษคำตอบ OMR">
+                                        <?= svg_icon('omr', 12) ?> OMR
+                                    </a>
+                                </div>
+                            </td>
+                            <td>
+                                <span class="badge <?= e($stMeta['badge']) ?>"><?= e($stMeta['short']) ?></span>
+                                <?php if ($subAt !== ''): ?>
+                                    <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">ส่งเมื่อ: <?= e(format_thai_datetime($subAt)) ?></div>
+                                <?php endif; ?>
+                                <?php if ($tNote !== ''): ?>
+                                    <div style="font-size:11.5px; color:var(--primary); margin-top:2px;">ครู: <?= e($tNote) ?></div>
+                                <?php endif; ?>
+                                <?php if ($revNote !== ''): ?>
+                                    <div style="font-size:11.5px; color:<?= $stCode === 'revision' ? 'var(--danger)' : 'var(--success)' ?>; margin-top:2px;">วิชาการ: <?= e($revNote) ?></div>
                                 <?php endif; ?>
                             </td>
                             <td class="text-center">
-                                <form method="post" action="projects.php?manage=<?= (int)$manageProject['id'] ?>#subjectManager" style="display:inline;" onsubmit="return confirm('ยืนยันลบรายวิชา <?= e($es['subject_code']) ?> ออกจากโครงการนี้?');">
-                                    <?= csrf_field() ?>
-                                    <input type="hidden" name="action" value="delete_exam_subject">
-                                    <input type="hidden" name="project_id" value="<?= (int)$manageProject['id'] ?>">
-                                    <input type="hidden" name="exam_subject_id" value="<?= (int)$es['id'] ?>">
-                                    <button type="submit" class="btn btn-danger btn-sm"><?= svg_icon('trash', 14) ?></button>
-                                </form>
+                                <?php if ($hasScores): ?>
+                                    <span class="badge badge-published"><?= $graded ?><?= $target > 0 ? '/' . $target : '' ?> คน</span>
+                                <?php else: ?>
+                                    <span class="badge badge-draft">0<?= $target > 0 ? '/' . $target : '' ?></span>
+                                <?php endif; ?>
+                            </td>
+                            <td class="text-center">
+                                <div style="display:inline-flex; gap:5px; flex-wrap:wrap; justify-content:center;">
+                                    <?php if ($stCode !== 'approved'): ?>
+                                        <form method="post" action="projects.php?manage=<?= (int)$manageProject['id'] ?>#subjectManager" style="display:inline;">
+                                            <?= csrf_field() ?>
+                                            <input type="hidden" name="action" value="approve_exam_subject">
+                                            <input type="hidden" name="project_id" value="<?= (int)$manageProject['id'] ?>">
+                                            <input type="hidden" name="exam_subject_id" value="<?= $esId ?>">
+                                            <button type="submit" class="btn btn-success btn-sm" title="อนุมัติรับข้อสอบ">
+                                                <?= svg_icon('check', 13) ?> อนุมัติ
+                                            </button>
+                                        </form>
+                                    <?php endif; ?>
+                                    <form method="post" action="projects.php?manage=<?= (int)$manageProject['id'] ?>#subjectManager" style="display:inline;" class="rev-form">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="action" value="request_revision">
+                                        <input type="hidden" name="project_id" value="<?= (int)$manageProject['id'] ?>">
+                                        <input type="hidden" name="exam_subject_id" value="<?= $esId ?>">
+                                        <input type="hidden" name="review_note" value="">
+                                        <button type="button" class="btn btn-warning btn-sm btn-ask-revision" data-subj="<?= e($es['subject_code'] . ' ' . $es['subject_name']) ?>" title="ส่งกลับให้ครูแก้ไข">
+                                            <?= svg_icon('edit', 13) ?> แก้ไข
+                                        </button>
+                                    </form>
+                                    <form method="post" action="projects.php?manage=<?= (int)$manageProject['id'] ?>#subjectManager" style="display:inline;" onsubmit="return confirm('ยืนยันลบรายวิชา <?= e($es['subject_code']) ?> ออกจากโครงการนี้?');">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="action" value="delete_exam_subject">
+                                        <input type="hidden" name="project_id" value="<?= (int)$manageProject['id'] ?>">
+                                        <input type="hidden" name="exam_subject_id" value="<?= $esId ?>">
+                                        <button type="submit" class="btn btn-danger btn-sm" title="ลบออกจากโครงการ"><?= svg_icon('trash', 13) ?></button>
+                                    </form>
+                                </div>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -662,6 +786,121 @@ render_admin_layout_start('โครงการสอบ & มอบหมา�
             </tbody>
         </table>
     </div>
+
+    <?php if (!empty($missingRegSubs)): ?>
+    <details style="border-top:1px solid var(--border); padding:12px 18px; background:#FFFDF5;">
+        <summary style="cursor:pointer; font-weight:700; color:var(--primary); font-size:13.5px;">
+            ติดตามรายวิชาที่ลงทะเบียนเรียน (<?= e($manageProject['semester']) ?>/<?= e($manageProject['academic_year']) ?>) แต่ครูยังไม่ส่งข้อสอบ (<?= count($missingRegSubs) ?> วิชา)
+        </summary>
+        <div class="table-responsive" style="margin-top:10px;">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>กลุ่มสาระการเรียนรู้</th>
+                        <th style="width:100px;">รหัสวิชา</th>
+                        <th>ชื่อรายวิชา</th>
+                        <th class="text-center" style="width:110px;">ชั้น / ห้อง</th>
+                        <th>ครูผู้สอนประจำวิชา</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($missingRegSubs as $mr): ?>
+                        <tr>
+                            <td><span class="badge badge-draft"><?= e($mr['group_name']) ?></span></td>
+                            <td><strong><?= e($mr['subject_code']) ?></strong></td>
+                            <td><?= e($mr['subject_name']) ?></td>
+                            <td class="text-center"><strong><?= e($mr['class_level']) ?></strong><?= trim((string)$mr['rooms_csv']) !== '' ? ' (ห้อง ' . e($mr['rooms_csv']) . ')' : '' ?></td>
+                            <td>
+                                <?php if (!empty($mr['teacher_code'])): ?><span class="badge badge-fair" style="margin-right:4px;"><?= e($mr['teacher_code']) ?></span><?php endif; ?>
+                                <?= e($mr['teacher_name'] ?: 'ยังไม่ระบุครู') ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    </details>
+    <?php endif; ?>
+
+    <!-- ฟอร์มกรณีพิเศษสำหรับฝ่ายวิชาการเพิ่มรายวิชาเอง (พับเก็บไว้เพื่อลดความซ้ำซ้อน) -->
+    <details style="border-top:1px solid var(--border); padding:12px 18px; background:var(--surface-soft);">
+        <summary style="cursor:pointer; font-weight:600; color:var(--text-muted); font-size:13px;">
+            ตัวเลือกเสริม (กรณีพิเศษ): ฝ่ายวิชาการเพิ่มรายวิชาเอง หรือดึงจากทะเบียนลงทะเบียนเรียน
+        </summary>
+        <div style="margin-top:14px;">
+            <div style="margin-bottom:12px;">
+                <form method="post" action="projects.php?manage=<?= (int)$manageProject['id'] ?>#subjectManager" style="display:inline;" onsubmit="return confirm('ดึงรายวิชาและครูผู้สอนทั้งหมดจากทะเบียนลงทะเบียนเรียน (<?= e($manageProject['semester']) ?>/<?= e($manageProject['academic_year']) ?>) เข้าโครงการสอบนี้?');">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="import_from_registrations">
+                    <input type="hidden" name="project_id" value="<?= (int)$manageProject['id'] ?>">
+                    <button type="submit" class="btn btn-secondary btn-sm">
+                        <?= svg_icon('download', 14) ?> ดึงรายวิชาทั้งหมดจากทะเบียนลงทะเบียนเรียน (<?= e($manageProject['semester']) ?>/<?= e($manageProject['academic_year']) ?>)
+                    </button>
+                </form>
+            </div>
+            <form method="post" action="projects.php?manage=<?= (int)$manageProject['id'] ?>#subjectManager" id="assignSubjectForm">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="save_exam_subject">
+                <input type="hidden" name="project_id" value="<?= (int)$manageProject['id'] ?>">
+
+                <div class="form-grid-2" style="margin-bottom:12px;">
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label class="form-label">เลือกจากคลังรายวิชา (ช่วยกรอกอัตโนมัติ)</label>
+                        <select id="presetSubjectSelect" class="form-control">
+                            <option value="">-- เลือกรายวิชาจากคลัง หรือพิมพ์กำหนดเองด้านล่าง --</option>
+                            <?php foreach ($masterSubjects as $ms): ?>
+                                <option value="<?= e($ms['subject_code']) ?>"
+                                        data-name="<?= e($ms['subject_name']) ?>"
+                                        data-level="<?= e($ms['class_level']) ?>">
+                                    <?= e($ms['subject_code']) ?> — <?= e($ms['subject_name']) ?><?= $ms['class_level'] !== '' ? ' (' . e($ms['class_level']) . ')' : '' ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label class="form-label">ระบุครูผู้สอน</label>
+                        <select name="teacher_code" id="assignTeacherSelect" class="form-control">
+                            <option value="">-- เลือกครูผู้สอน --</option>
+                            <?php foreach ($masterTeachers as $mt): ?>
+                                <option value="<?= e($mt['teacher_code']) ?>">
+                                    [<?= e($mt['teacher_code']) ?>] <?= e(trim($mt['first_name'] . ' ' . $mt['last_name'])) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns:1fr 2fr 1fr 1fr auto; gap:10px; align-items:end;">
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label class="form-label">รหัสวิชา *</label>
+                        <input type="text" name="subject_code" id="assignSubjCode" class="form-control" required placeholder="เช่น ท21101">
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label class="form-label">ชื่อรายวิชา *</label>
+                        <input type="text" name="subject_name" id="assignSubjName" class="form-control" required placeholder="เช่น ภาษาไทยพื้นฐาน 1">
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label class="form-label">ระดับชั้น *</label>
+                        <input type="text" name="class_level" id="assignSubjLevel" list="projClassLevels" class="form-control" required placeholder="เช่น ม.1">
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label class="form-label">จำนวนข้อ/เต็ม *</label>
+                        <input type="number" name="total_questions" class="form-control" value="40" min="1" max="200" required>
+                    </div>
+                    <div>
+                        <button type="submit" class="btn btn-primary" style="height:42px; white-space:nowrap;">
+                            <?= svg_icon('plus', 15) ?> เพิ่มรายวิชา
+                        </button>
+                    </div>
+                </div>
+            </form>
+            <datalist id="projClassLevels">
+                <?php foreach ($classLevels as $cl): ?>
+                    <option value="<?= e($cl) ?>"></option>
+                <?php endforeach; ?>
+            </datalist>
+        </div>
+    </details>
 </div>
 <script>
 document.getElementById('presetSubjectSelect')?.addEventListener('change', function () {
@@ -670,6 +909,18 @@ document.getElementById('presetSubjectSelect')?.addEventListener('change', funct
     document.getElementById('assignSubjCode').value  = opt.value;
     document.getElementById('assignSubjName').value  = opt.getAttribute('data-name') || '';
     document.getElementById('assignSubjLevel').value = opt.getAttribute('data-level') || '';
+});
+document.querySelectorAll('.btn-ask-revision').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        var subj = this.getAttribute('data-subj') || '';
+        var reason = window.prompt('ระบุหมายเหตุสำหรับส่งข้อสอบวิชา ' + subj + ' กลับให้ครูแก้ไข:', 'กรุณาตรวจสอบจำนวนข้อ/เฉลยแล้วส่งกลับใหม่อีกครั้ง');
+        if (reason === null) return;
+        var form = this.closest('form');
+        if (!form) return;
+        var inp = form.querySelector('input[name="review_note"]');
+        if (inp) inp.value = reason.trim();
+        form.submit();
+    });
 });
 </script>
 <?php endif; ?>

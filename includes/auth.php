@@ -471,6 +471,87 @@ function resolve_teacher_exam_subject(int $examSubjectId, array $teacher): ?arra
 }
 
 /**
+ * Resolve an exam_subject row by ID for either its owning teacher OR a logged-in School Admin
+ * (allows Academic Affairs to preview/print submitted exam papers, answer keys & OMR sheets)
+ */
+function resolve_exam_subject_for_teacher_or_admin(int $examSubjectId): ?array
+{
+    if ($examSubjectId <= 0) {
+        if (is_teacher_logged_in()) {
+            $t = current_teacher();
+            return $t ? resolve_teacher_exam_subject(0, $t) : null;
+        }
+        return null;
+    }
+
+    if (is_admin_logged_in()) {
+        $stmt = db()->prepare("
+            SELECT es.*, ep.project_name, ep.academic_year, ep.semester, ep.is_published
+            FROM exam_subjects es
+            INNER JOIN exam_projects ep ON ep.id = es.portal_project_id
+            WHERE es.id = :id
+            LIMIT 1
+        ");
+        $stmt->execute([':id' => $examSubjectId]);
+        $row = $stmt->fetch();
+        return $row ?: null;
+    }
+
+    if (is_teacher_logged_in()) {
+        $t = current_teacher();
+        return $t ? resolve_teacher_exam_subject($examSubjectId, $t) : null;
+    }
+
+    return null;
+}
+
+/**
+ * Human-readable Thai badge metadata for exam_subjects.submission_status
+ */
+function exam_submission_status_meta(string $status): array
+{
+    $st = strtolower(trim($status));
+    if ($st === 'submitted') {
+        return ['code' => 'submitted', 'label' => 'ส่งให้ฝ่ายวิชาการแล้ว (รอตรวจรับ)', 'short' => 'รอตรวจรับ', 'badge' => 'badge-fair'];
+    }
+    if ($st === 'approved') {
+        return ['code' => 'approved', 'label' => 'ฝ่ายวิชาการอนุมัติแล้ว', 'short' => 'อนุมัติแล้ว', 'badge' => 'badge-published'];
+    }
+    if ($st === 'revision') {
+        return ['code' => 'revision', 'label' => 'ฝ่ายวิชาการส่งกลับแก้ไข', 'short' => 'ส่งกลับแก้ไข', 'badge' => 'badge-improve'];
+    }
+    return ['code' => 'draft', 'label' => 'ฉบับร่าง (กำลังออกข้อสอบ)', 'short' => 'ฉบับร่าง', 'badge' => 'badge-draft'];
+}
+
+/**
+ * Ensure a built-in "สอบย่อย / เก็บคะแนนระหว่างเรียน" project exists for the current semester
+ * so teachers can author quizzes & grade OMR anytime even before Admin opens midterm/final projects.
+ */
+function ensure_classroom_quiz_project(): int
+{
+    $pdo  = db();
+    $term = current_academic_term();
+    $name = 'สอบย่อย / เก็บคะแนนระหว่างเรียน';
+    $stmt = $pdo->prepare('SELECT id FROM exam_projects WHERE project_name = :n AND academic_year = :y AND semester = :s LIMIT 1');
+    $stmt->execute([':n' => $name, ':y' => $term['academic_year'], ':s' => $term['semester']]);
+    $existing = $stmt->fetchColumn();
+    if ($existing) {
+        return (int)$existing;
+    }
+    $ins = $pdo->prepare('
+        INSERT INTO exam_projects (source_project_id, project_name, academic_year, semester, is_published, imported_at)
+        VALUES (0, :n, :y, :s, 0, :t)
+    ');
+    $ins->execute([
+        ':n' => $name,
+        ':y' => $term['academic_year'],
+        ':s' => $term['semester'],
+        ':t' => date('Y-m-d H:i:s'),
+    ]);
+    return (int)$pdo->lastInsertId();
+}
+
+/**
  * Fetch all course_registrations assigned to a teacher (across terms/rooms, grouped by learning area)
  */
 function get_teacher_registered_courses(string $teacherCode): array

@@ -2,12 +2,15 @@
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 require_once dirname(__DIR__) . '/includes/barcode.php';
 
-$teacher = require_teacher('../');
+if (!is_teacher_logged_in() && !is_admin_logged_in()) {
+    require_teacher('../');
+}
+$teacher = current_teacher();
 $pdo     = db();
 $s       = get_settings();
 
 $esId          = isset($_GET['es_id']) ? (int)$_GET['es_id'] : 0;
-$activeSubject = resolve_teacher_exam_subject($esId, $teacher);
+$activeSubject = resolve_exam_subject_for_teacher_or_admin($esId);
 if (!$activeSubject) {
     exit('ไม่พบรายวิชาที่ต้องการพิมพ์');
 }
@@ -17,7 +20,7 @@ $subjectCode = (string)$activeSubject['subject_code'];
 $subjectName = (string)$activeSubject['subject_name'];
 $classLevel  = (string)$activeSubject['class_level'];
 $schoolName  = (string)$s['school_name'];
-$teacherName = (string)($activeSubject['teacher_name'] ?: $teacher['full_name']);
+$teacherName = (string)($activeSubject['teacher_name'] ?: ($teacher['full_name'] ?? ''));
 $termYear    = trim((string)$activeSubject['semester']) . '/' . trim((string)$activeSubject['academic_year']);
 if ($termYear === '' || $termYear === '/') {
     $termYear = '1/' . ((int)date('Y') + 543);

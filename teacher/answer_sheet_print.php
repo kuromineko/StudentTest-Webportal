@@ -2,12 +2,15 @@
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 require_once dirname(__DIR__) . '/includes/omr_sheet.php';
 
-$teacher = require_teacher('../');
+if (!is_teacher_logged_in() && !is_admin_logged_in()) {
+    require_teacher('../');
+}
+$teacher = current_teacher();
 $pdo     = db();
 $s       = get_settings();
 
 $esId          = isset($_GET['es_id']) ? (int)$_GET['es_id'] : 0;
-$activeSubject = resolve_teacher_exam_subject($esId, $teacher);
+$activeSubject = resolve_exam_subject_for_teacher_or_admin($esId);
 if (!$activeSubject) {
     exit('ไม่พบรายวิชาที่ต้องการพิมพ์กระดาษคำตอบ');
 }
@@ -42,7 +45,7 @@ if ($sheetPreset === 'custom') {
 } else {
     $totalQ = $subjectTotalQ;
 }
-$teacherDisp = (string)($activeSubject['teacher_name'] ?: $teacher['full_name']);
+$teacherDisp = (string)($activeSubject['teacher_name'] ?: ($teacher['full_name'] ?? ''));
 
 $sheetsData = [];
 

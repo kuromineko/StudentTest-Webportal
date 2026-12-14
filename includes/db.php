@@ -115,7 +115,7 @@ function db(bool $closeConnection = false): ?PDO
     $pdo->exec('PRAGMA foreign_keys = ON;');
 
     // Run schema migration ONLY when schema version changes (avoids write-locks on every read request!)
-    $targetVersion = 7;
+    $targetVersion = 8;
     $curVersion = (int)$pdo->query('PRAGMA user_version;')->fetchColumn();
     if ($curVersion < $targetVersion) {
         init_portal_schema($pdo);
@@ -487,13 +487,37 @@ function init_portal_schema(PDO $pdo): void
         $pdo->exec("ALTER TABLE students ADD COLUMN citizen_last4_hash TEXT NOT NULL DEFAULT ''");
     }
 
-    // Ensure teacher_code column exists on exam_subjects for Phase 1+ web teacher assignment
+    // Ensure teacher_code and v2.4 teacher-submission workflow columns exist on exam_subjects
     $esCols = [];
     foreach ($pdo->query('PRAGMA table_info(exam_subjects)')->fetchAll() as $col) {
         $esCols[strtolower((string)$col['name'])] = true;
     }
     if (!isset($esCols['teacher_code'])) {
         $pdo->exec("ALTER TABLE exam_subjects ADD COLUMN teacher_code TEXT NOT NULL DEFAULT ''");
+    }
+    $hadSubStatus = isset($esCols['submission_status']);
+    if (!$hadSubStatus) {
+        $pdo->exec("ALTER TABLE exam_subjects ADD COLUMN submission_status TEXT NOT NULL DEFAULT 'draft'");
+        // Preserve existing pre-v2.4 admin-assigned/imported subjects as 'approved' so ongoing exams are unaffected
+        $pdo->exec("UPDATE exam_subjects SET submission_status = 'approved' WHERE submission_status = 'draft'");
+    }
+    if (!isset($esCols['exam_duration'])) {
+        $pdo->exec("ALTER TABLE exam_subjects ADD COLUMN exam_duration INTEGER NOT NULL DEFAULT 60");
+    }
+    if (!isset($esCols['teacher_note'])) {
+        $pdo->exec("ALTER TABLE exam_subjects ADD COLUMN teacher_note TEXT NOT NULL DEFAULT ''");
+    }
+    if (!isset($esCols['submitted_at'])) {
+        $pdo->exec("ALTER TABLE exam_subjects ADD COLUMN submitted_at TEXT NOT NULL DEFAULT ''");
+    }
+    if (!isset($esCols['reviewed_at'])) {
+        $pdo->exec("ALTER TABLE exam_subjects ADD COLUMN reviewed_at TEXT NOT NULL DEFAULT ''");
+    }
+    if (!isset($esCols['review_note'])) {
+        $pdo->exec("ALTER TABLE exam_subjects ADD COLUMN review_note TEXT NOT NULL DEFAULT ''");
+    }
+    if (!isset($esCols['created_by_role'])) {
+        $pdo->exec("ALTER TABLE exam_subjects ADD COLUMN created_by_role TEXT NOT NULL DEFAULT 'admin'");
     }
 
     // Ensure subject_groups metadata columns exist on subjects table for v2.3+

@@ -164,6 +164,9 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
                                 <a href="roster_print.php?reg_id=<?= $rcId . $rcRmQ ?>" target="_blank" class="btn btn-secondary btn-sm">
                                     <?= svg_icon('list', 13) ?> พิมพ์รายชื่อ
                                 </a>
+                                <a href="exam_submit.php?reg_id=<?= $rcId ?>" class="btn btn-success btn-sm" title="เปิดชุดข้อสอบ กำหนดจำนวนข้อ และส่งให้ฝ่ายวิชาการ">
+                                    <?= svg_icon('send', 13) ?> ออกข้อสอบ
+                                </a>
                             </div>
                         </td>
                     </tr>
@@ -176,16 +179,19 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
 
 <div class="card">
     <div class="card-header">
-        <h2><?= svg_icon('clipboard', 19) ?> รายวิชาสอบทั้งหมดของ <?= e($teacher['full_name']) ?> (<?= e($teacher['teacher_code']) ?>)</h2>
+        <h2><?= svg_icon('clipboard', 19) ?> ชุดข้อสอบของ <?= e($teacher['full_name']) ?> (<?= e($teacher['teacher_code']) ?>)</h2>
+        <a href="exam_submit.php" class="btn btn-success btn-sm">
+            <?= svg_icon('send', 14) ?> + เปิดชุดข้อสอบใหม่ / ส่งให้ฝ่ายวิชาการ
+        </a>
     </div>
     <div class="table-responsive">
         <table class="data-table">
             <thead>
                 <tr>
-                    <th>โครงการสอบ</th>
+                    <th>รอบการสอบ</th>
                     <th>รายวิชา / ระดับชั้น</th>
-                    <th class="text-center">คลังข้อสอบ</th>
-                    <th class="text-center">ชุดเฉลย</th>
+                    <th class="text-center">สถานะส่งวิชาการ</th>
+                    <th class="text-center">คลัง / เฉลย</th>
                     <th class="text-center">ตรวจแล้ว</th>
                     <th class="text-center">ขั้นตอนการทำงาน</th>
                 </tr>
@@ -193,19 +199,26 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
             <tbody>
                 <?php if (empty($assigned)): ?>
                     <tr>
-                        <td colspan="6" class="text-center" style="padding:40px 20px; color:var(--text-muted);">
-                            ยังไม่มีรายวิชาที่ได้รับมอบหมายสำหรับรหัสครู <strong><?= e($teacher['teacher_code']) ?></strong><br>
-                            กรุณาแจ้งฝ่ายวิชาการมอบหมายรายวิชาให้คุณที่เมนู <strong>หมวดงานจัดสอบ &amp; OMR &rarr; โครงการสอบ &amp; มอบหมายวิชา</strong>
+                        <td colspan="6" class="text-center" style="padding:36px 20px; color:var(--text-muted);">
+                            <div style="margin-bottom:12px;">
+                                ยังไม่มีชุดข้อสอบในระบบของท่าน — ครูผู้สอนสามารถ <strong>เปิดชุดข้อสอบ กำหนดจำนวนข้อสอบเอง และกดส่งให้ฝ่ายวิชาการได้ทันที</strong> โดยไม่ต้องรอฝ่ายวิชาการมอบหมาย
+                            </div>
+                            <a href="exam_submit.php" class="btn btn-success">
+                                <?= svg_icon('send', 15) ?> เปิดชุดข้อสอบ &amp; ส่งให้ฝ่ายวิชาการ
+                            </a>
                         </td>
                     </tr>
                 <?php else: ?>
                     <?php foreach ($assigned as $es): ?>
                         <?php
-                        $esId   = (int)$es['id'];
-                        $qCnt   = (int)$es['question_count'];
-                        $kCnt   = (int)$es['key_sets_count'];
-                        $gCnt   = (int)$es['graded_count'];
-                        $tStu   = (int)$es['target_students'];
+                        $esId    = (int)$es['id'];
+                        $qCnt    = (int)$es['question_count'];
+                        $kCnt    = (int)$es['key_sets_count'];
+                        $gCnt    = (int)$es['graded_count'];
+                        $tStu    = (int)$es['target_students'];
+                        $stCode  = strtolower((string)($es['submission_status'] ?? 'draft'));
+                        $stMeta  = exam_submission_status_meta($stCode);
+                        $revNote = trim((string)($es['review_note'] ?? ''));
                         ?>
                         <tr>
                             <td>
@@ -214,13 +227,17 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
                             </td>
                             <td>
                                 <strong><?= e($es['subject_code']) ?></strong> — <?= e($es['subject_name']) ?>
-                                <div style="font-size:12px; color:var(--text-muted);">ระดับชั้น <?= e($es['class_level']) ?> · คะแนนเต็ม <?= (int)$es['total_questions'] ?> ข้อ</div>
+                                <div style="font-size:12px; color:var(--text-muted);">ระดับชั้น <?= e($es['class_level']) ?> · <?= (int)$es['total_questions'] ?> ข้อ (<?= max(10, (int)($es['exam_duration'] ?? 60)) ?> นาที)</div>
+                            </td>
+                            <td class="text-center">
+                                <span class="badge <?= e($stMeta['badge']) ?>"><?= e($stMeta['short']) ?></span>
+                                <?php if ($revNote !== ''): ?>
+                                    <div style="font-size:11px; color:<?= $stCode === 'revision' ? 'var(--danger)' : 'var(--success)' ?>; margin-top:3px;"><?= e(truncate_text($revNote, 48, '...')) ?></div>
+                                <?php endif; ?>
                             </td>
                             <td class="text-center">
                                 <span class="badge <?= $qCnt > 0 ? 'badge-fair' : 'badge-draft' ?>"><?= $qCnt ?> ข้อ</span>
-                            </td>
-                            <td class="text-center">
-                                <span class="badge <?= $kCnt > 0 ? 'badge-published' : 'badge-draft' ?>"><?= $kCnt > 0 ? $kCnt . ' ชุด' : 'ยังไม่สร้าง' ?></span>
+                                <span class="badge <?= $kCnt > 0 ? 'badge-published' : 'badge-draft' ?>" style="margin-left:2px;"><?= $kCnt > 0 ? $kCnt . ' ชุด' : 'ยังไม่สร้าง' ?></span>
                             </td>
                             <td class="text-center">
                                 <span class="badge <?= $gCnt > 0 ? 'badge-excellent' : 'badge-draft' ?>">
@@ -229,12 +246,6 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
                             </td>
                             <td class="text-center">
                                 <div style="display:inline-flex; gap:5px; flex-wrap:wrap; justify-content:center;">
-                                    <a href="attendance.php?es_id=<?= $esId ?>" class="btn btn-secondary btn-sm" title="เช็คชื่อและบันทึกเวลาเรียน">
-                                        <?= svg_icon('check_circle', 13) ?> เช็คชื่อ
-                                    </a>
-                                    <a href="gradebook.php?es_id=<?= $esId ?>" class="btn btn-primary btn-sm" title="เก็บคะแนนและตัดเกรดอัตโนมัติ ปพ.5">
-                                        <?= svg_icon('grade', 13) ?> เก็บคะแนน/เกรด
-                                    </a>
                                     <a href="questions.php?es_id=<?= $esId ?>" class="btn btn-secondary btn-sm" title="จัดการคลังข้อสอบ">
                                         <?= svg_icon('book', 13) ?> คลังข้อสอบ
                                     </a>
@@ -247,12 +258,14 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
                                     <a href="omr_grader.php?es_id=<?= $esId ?>" class="btn btn-success btn-sm" title="ตรวจข้อสอบ OMR อัตโนมัติ">
                                         <?= svg_icon('camera', 13) ?> ตรวจ OMR
                                     </a>
-                                    <a href="roster_print.php?es_id=<?= $esId ?>" target="_blank" class="btn btn-secondary btn-sm" title="พิมพ์รายชื่อนักเรียน / ใบเช็คชื่อ / ใบกรอกคะแนน">
-                                        <?= svg_icon('list', 13) ?> พิมพ์รายชื่อ
-                                    </a>
                                     <a href="score_report.php?es_id=<?= $esId ?>" class="btn btn-secondary btn-sm" title="รายงานผลคะแนนรายวิชา">
                                         <?= svg_icon('chart', 13) ?> รายงานสอบ
                                     </a>
+                                    <?php if ($stCode === 'draft' || $stCode === 'revision'): ?>
+                                        <a href="exam_submit.php?focus=<?= $esId ?>" class="btn btn-primary btn-sm" title="ส่งข้อสอบให้ฝ่ายวิชาการตรวจรับ">
+                                            <?= svg_icon('send', 13) ?> ส่งวิชาการ
+                                        </a>
+                                    <?php endif; ?>
                                 </div>
                             </td>
                         </tr>

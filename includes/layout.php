@@ -249,7 +249,7 @@ function render_admin_layout_start(string $pageTitle, string $activeMenu): void
                     'icon'  => 'clipboard',
                     'keys'  => ['projects', 'import'],
                     'items' => [
-                        ['key' => 'projects', 'href' => 'projects.php', 'icon' => 'clipboard', 'label' => 'โครงการสอบ & มอบหมายวิชา'],
+                        ['key' => 'projects', 'href' => 'projects.php', 'icon' => 'clipboard', 'label' => 'โครงการสอบ & รับข้อสอบจากครู'],
                         ['key' => 'import',   'href' => 'import.php',   'icon' => 'upload',    'label' => 'นำเข้า .STDB (Desktop)'],
                     ],
                 ],
@@ -348,7 +348,16 @@ function render_teacher_layout_start(string $pageTitle, string $activeMenu, ?arr
 {
     $s = get_settings();
     $teacher = current_teacher();
-    $esParam = $activeSubject ? '?es_id=' . (int)$activeSubject['id'] : '';
+    $activeId = $activeSubject ? (int)($activeSubject['id'] ?? 0) : 0;
+    $teachParam = '';
+    if ($activeSubject) {
+        if ($activeId < 0) {
+            $teachParam = '?reg_id=' . abs($activeId);
+        } elseif ($activeId > 0) {
+            $teachParam = '?es_id=' . $activeId;
+        }
+    }
+    $esParam = ($activeSubject && $activeId > 0) ? ('?es_id=' . $activeId) : '';
     render_head($pageTitle . ' (ครูผู้สอน)', '../');
     ?>
 <body class="admin-body">
@@ -374,9 +383,9 @@ function render_teacher_layout_start(string $pageTitle, string $activeMenu, ?arr
                     'icon'  => 'timetable',
                     'keys'  => ['timetable', 'attendance', 'announcements'],
                     'items' => [
-                        ['key' => 'timetable',     'href' => 'timetable.php',             'icon' => 'timetable', 'label' => 'ตารางสอนของฉัน (จ.–ศ.)'],
-                        ['key' => 'attendance',    'href' => 'attendance.php' . $esParam, 'icon' => 'check_circle', 'label' => 'เช็คชื่อ & บันทึกเวลาเรียน'],
-                        ['key' => 'announcements', 'href' => 'announcements.php',         'icon' => 'megaphone', 'label' => 'ประกาศข่าวสารถึงนักเรียน'],
+                        ['key' => 'timetable',     'href' => 'timetable.php',                'icon' => 'timetable',    'label' => 'ตารางสอนของฉัน (จ.–ศ.)'],
+                        ['key' => 'attendance',    'href' => 'attendance.php' . $teachParam, 'icon' => 'check_circle', 'label' => 'เช็คชื่อ & บันทึกเวลาเรียน'],
+                        ['key' => 'announcements', 'href' => 'announcements.php',            'icon' => 'megaphone',    'label' => 'ประกาศข่าวสารถึงนักเรียน'],
                     ],
                 ],
                 [
@@ -384,15 +393,16 @@ function render_teacher_layout_start(string $pageTitle, string $activeMenu, ?arr
                     'icon'  => 'grade',
                     'keys'  => ['gradebook'],
                     'items' => [
-                        ['key' => 'gradebook',       'href' => 'gradebook.php' . $esParam,       'icon' => 'grade', 'label' => 'โครงสร้างคะแนน กรอกคะแนน & ตัดเกรด'],
-                        ['key' => 'gradebook_print', 'href' => 'gradebook_print.php' . $esParam, 'icon' => 'print', 'label' => 'พิมพ์แบบบันทึกผลการเรียน (ปพ.5)', 'blank' => true],
+                        ['key' => 'gradebook',       'href' => 'gradebook.php' . $teachParam,       'icon' => 'grade', 'label' => 'โครงสร้างคะแนน กรอกคะแนน & ตัดเกรด'],
+                        ['key' => 'gradebook_print', 'href' => 'gradebook_print.php' . $teachParam, 'icon' => 'print', 'label' => 'พิมพ์แบบบันทึกผลการเรียน (ปพ.5)', 'blank' => true],
                     ],
                 ],
                 [
-                    'title' => 'หมวด 3 : งานออกข้อสอบ & ตรวจ OMR',
+                    'title' => 'หมวด 3 : ออกข้อสอบ ส่งวิชาการ & OMR',
                     'icon'  => 'omr',
-                    'keys'  => ['questions', 'exam_paper', 'answer_sheet', 'omr_grader'],
+                    'keys'  => ['exam_submit', 'questions', 'exam_paper', 'answer_sheet', 'omr_grader'],
                     'items' => [
+                        ['key' => 'exam_submit',  'href' => 'exam_submit.php',             'icon' => 'send',    'label' => 'เปิดชุดสอบ & ส่งข้อสอบให้วิชาการ'],
                         ['key' => 'questions',    'href' => 'questions.php' . $esParam,    'icon' => 'book',    'label' => 'คลังข้อสอบ'],
                         ['key' => 'exam_paper',   'href' => 'exam_paper.php' . $esParam,   'icon' => 'shuffle', 'label' => 'สร้างชุดข้อสอบ & เฉลย'],
                         ['key' => 'answer_sheet', 'href' => 'answer_sheet.php' . $esParam, 'icon' => 'omr',     'label' => 'สร้างกระดาษคำตอบ OMR'],
@@ -404,8 +414,8 @@ function render_teacher_layout_start(string $pageTitle, string $activeMenu, ?arr
                     'icon'  => 'document',
                     'keys'  => ['score_report'],
                     'items' => [
-                        ['key' => 'score_report', 'href' => 'score_report.php' . $esParam, 'icon' => 'chart',    'label' => 'รายงานผลคะแนนสอบรายวิชา'],
-                        ['key' => 'roster_print', 'href' => 'roster_print.php' . $esParam, 'icon' => 'list',     'label' => 'พิมพ์รายชื่อ / เช็คชื่อ / กรอกคะแนน', 'blank' => true],
+                        ['key' => 'score_report', 'href' => 'score_report.php' . $esParam,    'icon' => 'chart',    'label' => 'รายงานผลคะแนนสอบรายวิชา'],
+                        ['key' => 'roster_print', 'href' => 'roster_print.php' . $teachParam, 'icon' => 'list',     'label' => 'พิมพ์รายชื่อ / เช็คชื่อ / กรอกคะแนน', 'blank' => true],
                         ['key' => 'guide',        'href' => '../guide.php?role=teacher',   'icon' => 'book',     'label' => 'คู่มือครูผู้สอน', 'blank' => true],
                         ['key' => 'home',         'href' => '../index.php',                'icon' => 'external', 'label' => 'เปิดหน้าเว็บไซต์โรงเรียน', 'blank' => true],
                     ],
