@@ -252,14 +252,16 @@ foreach ($aStmt->fetchAll() as $ar) {
 }
 
 // โครงการสอบของวิชานี้สำหรับปุ่มดึงคะแนน OMR
-$omrProjectsStmt = $pdo->prepare('
-    SELECT ep.id, ep.project_name, ep.semester, ep.academic_year, es.total_questions,
+$omrProjectsStmt = $pdo->prepare("
+    SELECT ep.id, ep.project_name, ep.semester, ep.academic_year,
+           COALESCE(ep.project_scope, 'central') AS project_scope,
+           es.total_questions,
            (SELECT COUNT(*) FROM exam_results er WHERE er.portal_project_id = ep.id AND er.subject_code = es.subject_code) AS res_cnt
     FROM exam_subjects es
     INNER JOIN exam_projects ep ON ep.id = es.portal_project_id
     WHERE es.subject_code = :sc
     ORDER BY ep.academic_year DESC, ep.semester DESC, ep.id DESC
-');
+");
 $omrProjectsStmt->execute([':sc' => $subjectCode]);
 $omrProjects = $omrProjectsStmt->fetchAll();
 
@@ -406,7 +408,7 @@ render_teacher_layout_start('เก็บคะแนน กรอกคะแ�
                             <?php else: ?>
                                 <?php foreach ($omrProjects as $op): ?>
                                     <option value="<?= (int)$op['id'] ?>">
-                                        <?= e($op['project_name']) ?> (<?= e($op['semester']) ?>/<?= e($op['academic_year']) ?> · <?= (int)$op['res_cnt'] ?> คน)
+                                        [<?= ((string)($op['project_scope'] ?? 'central') === 'quiz') ? 'สอบย่อย' : 'สอบกลาง' ?>] <?= e($op['project_name']) ?> (<?= e($op['semester']) ?>/<?= e($op['academic_year']) ?> · <?= (int)$op['res_cnt'] ?> คน)
                                     </option>
                                 <?php endforeach; ?>
                             <?php endif; ?>

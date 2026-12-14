@@ -159,13 +159,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 redirect('projects.php');
             }
 
-            $stmt = $pdo->prepare('
-                INSERT INTO exam_projects (source_project_id, project_name, academic_year, semester, is_published, imported_at)
-                VALUES (0, :name, :year, :sem, :pub, :t)
+            $stmt = $pdo->prepare("
+                INSERT INTO exam_projects (source_project_id, project_name, academic_year, semester, is_published, project_scope, imported_at)
+                VALUES (0, :name, :year, :sem, :pub, 'central', :t)
                 ON CONFLICT(project_name, academic_year, semester) DO UPDATE SET
-                    is_published = excluded.is_published,
-                    imported_at  = excluded.imported_at
-            ');
+                    is_published  = excluded.is_published,
+                    project_scope = 'central',
+                    imported_at   = excluded.imported_at
+            ");
             $stmt->execute([':name' => $pName, ':year' => $pYear, ':sem' => $pSem, ':pub' => $isPub, ':t' => $now]);
 
             $find = $pdo->prepare('SELECT id FROM exam_projects WHERE project_name = :name AND academic_year = :year AND semester = :sem LIMIT 1');
@@ -338,7 +339,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('projects.php');
 }
 
-// ===================== 2. โหลดรายการโครงการสอบทั้งหมด =====================
+// ===================== 2. โหลดรายการโครงการสอบกลางของฝ่ายวิชาการทั้งหมด (แยกขาดจากข้อสอบย่อยของครู) =====================
 $projects = $pdo->query("
     SELECT ep.*,
            (SELECT COUNT(*) FROM exam_subjects es WHERE es.portal_project_id = ep.id) AS subj_count,
@@ -347,6 +348,7 @@ $projects = $pdo->query("
            (SELECT COUNT(*) FROM exam_results er WHERE er.portal_project_id = ep.id) AS res_count,
            (SELECT COUNT(DISTINCT er.student_id) FROM exam_results er WHERE er.portal_project_id = ep.id) AS stu_count
     FROM exam_projects ep
+    WHERE COALESCE(ep.project_scope, 'central') = 'central'
     ORDER BY ep.academic_year DESC, ep.semester DESC, ep.id DESC
 ")->fetchAll();
 

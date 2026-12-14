@@ -430,6 +430,8 @@ function get_teacher_assigned_subjects(string $teacherCode): array
                ep.academic_year,
                ep.semester,
                ep.is_published,
+               COALESCE(ep.project_scope, 'central') AS project_scope,
+               COALESCE(ep.owner_teacher_code, '') AS owner_teacher_code,
                (SELECT COUNT(*) FROM questions q WHERE q.subject_code = es.subject_code) AS question_count,
                (SELECT COUNT(*) FROM answer_keys ak
                 WHERE ak.portal_project_id = es.portal_project_id
@@ -486,7 +488,9 @@ function resolve_exam_subject_for_teacher_or_admin(int $examSubjectId): ?array
 
     if (is_admin_logged_in()) {
         $stmt = db()->prepare("
-            SELECT es.*, ep.project_name, ep.academic_year, ep.semester, ep.is_published
+            SELECT es.*, ep.project_name, ep.academic_year, ep.semester, ep.is_published,
+                   COALESCE(ep.project_scope, 'central') AS project_scope,
+                   COALESCE(ep.owner_teacher_code, '') AS owner_teacher_code
             FROM exam_subjects es
             INNER JOIN exam_projects ep ON ep.id = es.portal_project_id
             WHERE es.id = :id
@@ -524,31 +528,67 @@ function exam_submission_status_meta(string $status): array
 }
 
 /**
- * Ensure a built-in "สอบย่อย / เก็บคะแนนระหว่างเรียน" project exists for the current semester
- * so teachers can author quizzes & grade OMR anytime even before Admin opens midterm/final projects.
+ * Create (or reuse) an independent Teacher Classroom Quiz project (project_scope = 'quiz')
+ * Completely isolated from Academic Affairs central exams; teacher owns visibility & publishing.
  */
-function ensure_classroom_quiz_project(): int
+function create_teacher_quiz_project(string $quizTitle, string $teacherCode, string $semester = '', string $academicYear = '', bool $isPublished = true): int
 {
     $pdo  = db();
     $term = current_academic_term();
-    $name = 'สอบย่อย / เก็บคะแนนระหว่างเรียน';
-    $stmt = $pdo->prepare('SELECT id FROM exam_projects WHERE project_name = :n AND academic_year = :y AND semester = :s LIMIT 1');
-    $stmt->execute([':n' => $name, ':y' => $term['academic_year'], ':s' => $term['semester']]);
-    $existing = $stmt->fetchColumn();
-    if ($existing) {
-        return (int)$existing;
+    $sem  = trim($semester) !== '' ? trim($semester) : $term['semester'];
+    $yr   = trim($academicYear) !== '' ? trim($academicYear) : $term['academic_year'];
+    $base = trim($quizTitle) !== '' ? trim($quizTitle) : 'ทดสอบย่อยเก็บคะแนน';
+
+    // Check if this teacher already has a quiz project with the same name/term
+    $chk = $pdo->prepare("
+        SELECT id, owner_teacher_code, project_scope FROM exam_projects
+        WHERE project_name = :n AND academic_year = :y AND semester = :s
+        LIMIT 1
+    ");
+    $nameToUse = $base;
+    $suffix    = 2;
+    while (true) {
+        $chk->execute([':n' => $nameToUse, ':y' => $yr, ':s' => $sem]);
+        $row = $chk->fetch();
+        if (!$row) {
+            break;
+        }
+        // Reuse if same teacher & quiz scope (e.g. same quiz applied to multiple levels)
+        if ((string)$row['project_scope'] === 'quiz' && strcasecmp((string)$row['owner_teacher_code'], $teacherCode) === 0) {
+            return (int)$row['id'];
+        }
+        // Avoid colliding with central project or another teacher's quiz name
+        $nameToUse = $base . ' (' . $teacherCode . ($suffix > 2 ? '-' . $suffix : '') . ')';
+        $suffix++;
+        if ($suffix > 30) {
+            $nameToUse = $base . ' ' . date('His');
+            break;
+        }
     }
-    $ins = $pdo->prepare('
-        INSERT INTO exam_projects (source_project_id, project_name, academic_year, semester, is_published, imported_at)
-        VALUES (0, :n, :y, :s, 0, :t)
-    ');
+
+    $ins = $pdo->prepare("
+        INSERT INTO exam_projects (source_project_id, project_name, academic_year, semester, is_published, project_scope, owner_teacher_code, imported_at)
+        VALUES (0, :n, :y, :s, :pub, 'quiz', :tc, :t)
+    ");
     $ins->execute([
-        ':n' => $name,
-        ':y' => $term['academic_year'],
-        ':s' => $term['semester'],
-        ':t' => date('Y-m-d H:i:s'),
+        ':n'   => $nameToUse,
+        ':y'   => $yr,
+        ':s'   => $sem,
+        ':pub' => $isPublished ? 1 : 0,
+        ':tc'  => $teacherCode,
+        ':t'   => date('Y-m-d H:i:s'),
     ]);
     return (int)$pdo->lastInsertId();
+}
+
+/**
+ * Backward-compatible alias
+ */
+function ensure_classroom_quiz_project(): int
+{
+    $t = current_teacher();
+    $tc = $t ? (string)$t['teacher_code'] : '';
+    return create_teacher_quiz_project('สอบย่อย / เก็บคะแนนระหว่างเรียน', $tc, '', '', true);
 }
 
 /**

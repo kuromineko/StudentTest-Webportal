@@ -402,7 +402,7 @@ function render_teacher_layout_start(string $pageTitle, string $activeMenu, ?arr
                     'icon'  => 'omr',
                     'keys'  => ['exam_submit', 'questions', 'exam_paper', 'answer_sheet', 'omr_grader'],
                     'items' => [
-                        ['key' => 'exam_submit',  'href' => 'exam_submit.php',             'icon' => 'send',    'label' => 'เปิดชุดสอบ & ส่งข้อสอบให้วิชาการ'],
+                        ['key' => 'exam_submit',  'href' => 'exam_submit.php',             'icon' => 'send',    'label' => 'ออกข้อสอบย่อย & ส่งข้อสอบวิชาการ'],
                         ['key' => 'questions',    'href' => 'questions.php' . $esParam,    'icon' => 'book',    'label' => 'คลังข้อสอบ'],
                         ['key' => 'exam_paper',   'href' => 'exam_paper.php' . $esParam,   'icon' => 'shuffle', 'label' => 'สร้างชุดข้อสอบ & เฉลย'],
                         ['key' => 'answer_sheet', 'href' => 'answer_sheet.php' . $esParam, 'icon' => 'omr',     'label' => 'สร้างกระดาษคำตอบ OMR'],

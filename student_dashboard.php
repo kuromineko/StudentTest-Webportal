@@ -30,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
             ON es.portal_project_id = er.portal_project_id
            AND es.subject_code = er.subject_code
            AND (es.class_level = er.student_level OR es.class_level = '')
-        WHERE er.portal_project_id = :pid AND er.student_id = :sid AND er.subject_code = :code AND ep.is_published = 1
+        WHERE er.portal_project_id = :pid AND er.student_id = :sid AND er.subject_code = :code AND ep.is_published = 1 AND COALESCE(ep.project_scope, 'central') = 'central'
         LIMIT 1
     ");
     $checkStmt->execute([':pid' => $postProjId, ':sid' => $studentId, ':code' => $postSubj]);
@@ -102,16 +102,66 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
     redirect('student_dashboard.php?project=' . $postProjId);
 }
 
-// ดึงโครงการสอบที่ประกาศผลแล้วทั้งหมดที่นักเรียนคนนี้มีผลสอบ (เรียงจากล่าสุด -> ย้อนหลัง)
+// ดึงโครงการสอบกลางของฝ่ายวิชาการที่ประกาศผลแล้วทั้งหมดที่นักเรียนคนนี้มีผลสอบ (แยกขาดจากข้อสอบย่อยรายวิชาของครู)
 $projStmt = $pdo->prepare("
     SELECT DISTINCT ep.id, ep.project_name, ep.academic_year, ep.semester, ep.imported_at
     FROM exam_projects ep
     INNER JOIN exam_results er ON er.portal_project_id = ep.id
-    WHERE er.student_id = :sid AND ep.is_published = 1
+    WHERE er.student_id = :sid AND ep.is_published = 1 AND COALESCE(ep.project_scope, 'central') = 'central'
     ORDER BY ep.academic_year DESC, ep.semester DESC, ep.id DESC
 ");
 $projStmt->execute([':sid' => $studentId]);
 $studentProjects = $projStmt->fetchAll();
+
+// ดึงผลสอบย่อย / ทดสอบเก็บคะแนนรายวิชาที่ครูประจำวิชาเปิดแสดงผล (แยกตามรายวิชา ไม่อิงระบบสอบกลางของฝ่ายวิชาการ)
+$quizStmt = $pdo->prepare("
+    SELECT er.portal_project_id,
+           ep.project_name AS quiz_title,
+           ep.semester,
+           ep.academic_year,
+           er.subject_code,
+           COALESCE(es.subject_name, sb.subject_name, er.subject_code) AS subject_name,
+           COALESCE(sg.group_name, 'ไม่ระบุกลุ่มสาระ') AS group_name,
+           COALESCE(es.teacher_name, '-') AS teacher_name,
+           er.score,
+           COALESCE(NULLIF(es.total_questions, 0), NULLIF(er.total_questions, 0), 0) AS max_score,
+           er.imported_at
+    FROM exam_results er
+    INNER JOIN exam_projects ep ON ep.id = er.portal_project_id
+    LEFT JOIN exam_subjects es
+        ON es.portal_project_id = er.portal_project_id
+       AND es.subject_code = er.subject_code
+       AND (es.class_level = er.student_level OR es.class_level = '')
+    LEFT JOIN subjects sb ON sb.subject_code = er.subject_code
+    LEFT JOIN subject_groups sg ON sg.id = sb.group_id
+    WHERE er.student_id = :sid
+      AND ep.is_published = 1
+      AND COALESCE(ep.project_scope, 'central') = 'quiz'
+    GROUP BY er.id
+    ORDER BY er.subject_code ASC, ep.academic_year DESC, ep.semester DESC, er.imported_at DESC, ep.id DESC
+");
+$quizStmt->execute([':sid' => $studentId]);
+$studentQuizRows       = $quizStmt->fetchAll();
+$studentQuizTotalCount = count($studentQuizRows);
+$studentQuizBySubject  = [];
+foreach ($studentQuizRows as $qr) {
+    $scKey = (string)$qr['subject_code'];
+    if (!isset($studentQuizBySubject[$scKey])) {
+        $studentQuizBySubject[$scKey] = [
+            'subject_code' => $scKey,
+            'subject_name' => (string)$qr['subject_name'],
+            'group_name'   => (string)$qr['group_name'],
+            'teacher_name' => (string)$qr['teacher_name'],
+            'items'        => [],
+        ];
+    }
+    $scVal = (float)$qr['score'];
+    $mxVal = (int)$qr['max_score'];
+    $pct   = $mxVal > 0 ? round(($scVal / $mxVal) * 100, 1) : 0.0;
+    $qr['percent'] = $pct;
+    $qr['eval']    = score_evaluation($pct);
+    $studentQuizBySubject[$scKey]['items'][] = $qr;
+}
 
 // ดึงรายการวิชาที่นักเรียนคนนี้ประเมินแล้วทั้งหมด (แยกตาม project_id -> subject_code)
 $allEvaluatedByProj = [];
@@ -353,7 +403,7 @@ if (isset($_GET['project'])) {
     $viewMode = 'timetable';
 } elseif (!empty($studentSchedules)) {
     $viewMode = 'schedule';
-} elseif (!empty($approvedGrades) || !empty($attSummary)) {
+} elseif (!empty($approvedGrades) || !empty($attSummary) || $studentQuizTotalCount > 0 || !empty($studentRegisteredCourses)) {
     $viewMode = 'grades';
 } else {
     $viewMode = 'news';
@@ -485,7 +535,7 @@ if (!empty($studentProjects)) {
             ON es.portal_project_id = er.portal_project_id
            AND es.subject_code = er.subject_code
            AND (es.class_level = er.student_level OR es.class_level = '')
-        WHERE er.student_id = :sid AND ep.is_published = 1
+        WHERE er.student_id = :sid AND ep.is_published = 1 AND COALESCE(ep.project_scope, 'central') = 'central'
         GROUP BY ep.id
         ORDER BY ep.academic_year ASC, ep.semester ASC, ep.id ASC
     ");
@@ -727,14 +777,16 @@ render_head('ศูนย์บริการนักเรียน', '');
             <a href="student_dashboard.php?view=grades" class="stu-cat-card <?= $viewMode === 'grades' ? 'active' : '' ?>">
                 <div class="stu-cat-icon"><?= svg_icon('grade', 20) ?></div>
                 <div>
-                    <div class="stu-cat-title">4. เวลาเรียน &amp; เกรด ปพ.5</div>
+                    <div class="stu-cat-title">4. รายวิชา สอบย่อย &amp; เกรด</div>
                     <div class="stu-cat-sub">
                         <?php if ($stuGpa !== null): ?>
-                            GPA <?= number_format($stuGpa, 2) ?> · <?= count($approvedGrades) ?> วิชา
+                            GPA <?= number_format($stuGpa, 2) ?><?= $studentQuizTotalCount > 0 ? ' · สอบย่อย ' . $studentQuizTotalCount : '' ?>
+                        <?php elseif ($studentQuizTotalCount > 0): ?>
+                            ผลสอบย่อย <?= $studentQuizTotalCount ?> ครั้ง · เวลาเรียน
                         <?php elseif ($overallAttPct !== null): ?>
                             เข้าเรียน <?= number_format($overallAttPct, 1) ?>%
                         <?php else: ?>
-                            สรุปเวลาเรียนและเกรด
+                            รายวิชา สอบย่อย เวลาเรียนและเกรด
                         <?php endif; ?>
                     </div>
                 </div>
@@ -743,8 +795,8 @@ render_head('ศูนย์บริการนักเรียน', '');
             <a href="student_dashboard.php?view=project" class="stu-cat-card <?= $isScoreCategory ? 'active' : '' ?>">
                 <div class="stu-cat-icon"><?= svg_icon('clipboard', 20) ?></div>
                 <div>
-                    <div class="stu-cat-title">5. ผลคะแนนสอบ &amp; ประวัติ</div>
-                    <div class="stu-cat-sub"><?= count($studentProjects) ?> โครงการสอบที่ประกาศ</div>
+                    <div class="stu-cat-title">5. ผลสอบกลาง &amp; ประวัติ</div>
+                    <div class="stu-cat-sub"><?= count($studentProjects) ?> โครงการสอบกลางที่ประกาศ</div>
                 </div>
             </a>
         </nav>
@@ -1046,10 +1098,12 @@ render_head('ศูนย์บริการนักเรียน', '');
                                 <th class="text-center" style="width:95px;">ประเภท</th>
                                 <th class="text-center" style="width:75px;">หน่วยกิต</th>
                                 <th>ครูผู้สอน / ห้องเรียน</th>
+                                <th class="text-center" style="width:120px;">ผลสอบย่อย</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php foreach ($studentRegisteredCourses as $src): ?>
+                                <?php $qSubCnt = isset($studentQuizBySubject[(string)$src['subject_code']]) ? count($studentQuizBySubject[(string)$src['subject_code']]['items']) : 0; ?>
                                 <tr>
                                     <td><span class="badge badge-fair" style="white-space:normal; text-align:left;"><?= e($src['disp_group']) ?></span></td>
                                     <td><strong><?= e($src['subject_code']) ?></strong></td>
@@ -1062,6 +1116,15 @@ render_head('ศูนย์บริการนักเรียน', '');
                                             <div style="font-size:12px; color:var(--text-muted);"><?= e($src['classroom']) ?></div>
                                         <?php endif; ?>
                                     </td>
+                                    <td class="text-center">
+                                        <?php if ($qSubCnt > 0): ?>
+                                            <a href="#quiz-subj-<?= e(preg_replace('/[^a-zA-Z0-9_\-]/', '_', (string)$src['subject_code'])) ?>" class="badge badge-published" style="text-decoration:none;">
+                                                สอบย่อย <?= $qSubCnt ?> ครั้ง
+                                            </a>
+                                        <?php else: ?>
+                                            <span style="font-size:12px; color:var(--text-muted);">-</span>
+                                        <?php endif; ?>
+                                    </td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
@@ -1069,6 +1132,76 @@ render_head('ศูนย์บริการนักเรียน', '');
                 </div>
             </div>
             <?php endif; ?>
+
+            <!-- ผลสอบย่อย / ทดสอบเก็บคะแนนรายวิชา (จากครูประจำวิชา · แยกขาดจากผลสอบกลางของฝ่ายวิชาการ) -->
+            <div class="card" id="subjectQuizSection" style="margin-bottom:20px; border-left:4px solid var(--success);">
+                <div class="card-header" style="flex-wrap:wrap; gap:8px;">
+                    <h2><?= svg_icon('clipboard', 19) ?> ผลสอบย่อย / ทดสอบเก็บคะแนนรายวิชา (<?= number_format($studentQuizTotalCount) ?> รายการ)</h2>
+                    <span class="badge badge-published">ผลสอบรายวิชาจากครูผู้สอน · ไม่รวมกับผลสอบกลางของฝ่ายวิชาการ</span>
+                </div>
+                <div class="card-body">
+                    <?php if (empty($studentQuizBySubject)): ?>
+                        <div class="text-center" style="padding:20px 10px; color:var(--text-muted); font-size:13.5px;">
+                            ยังไม่มีผลคะแนนสอบย่อยที่ครูประจำวิชาเปิดแสดงผลในขณะนี้
+                        </div>
+                    <?php else: ?>
+                        <?php foreach ($studentQuizBySubject as $qCode => $qGrp): ?>
+                            <div id="quiz-subj-<?= e(preg_replace('/[^a-zA-Z0-9_\-]/', '_', $qCode)) ?>" style="border:1px solid var(--border); border-radius:8px; overflow:hidden; margin-bottom:14px;">
+                                <div style="background:var(--surface-soft); padding:10px 14px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                                    <div>
+                                        <span class="badge badge-fair" style="margin-right:6px;"><?= e($qGrp['group_name']) ?></span>
+                                        <strong style="color:var(--primary);"><?= e($qGrp['subject_code']) ?> — <?= e($qGrp['subject_name']) ?></strong>
+                                    </div>
+                                    <span style="font-size:12.5px; color:var(--text-muted);">
+                                        ครูผู้สอน: <?= e($qGrp['teacher_name']) ?> · <?= count($qGrp['items']) ?> ชุดสอบย่อย
+                                    </span>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="data-table">
+                                        <thead>
+                                            <tr>
+                                                <th>ชื่อชุดข้อสอบย่อย</th>
+                                                <th class="text-center" style="width:95px;">ภาคเรียน</th>
+                                                <th class="text-center" style="width:120px;">คะแนนที่ได้</th>
+                                                <th style="width:170px;">ร้อยละ</th>
+                                                <th class="text-center" style="width:110px;">ผลประเมิน</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php foreach ($qGrp['items'] as $qi): ?>
+                                                <tr>
+                                                    <td>
+                                                        <strong><?= e($qi['quiz_title']) ?></strong>
+                                                        <?php if (!empty($qi['imported_at'])): ?>
+                                                            <div style="font-size:11.5px; color:var(--text-muted);">บันทึกเมื่อ <?= e(format_thai_datetime((string)$qi['imported_at'])) ?></div>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td class="text-center"><?= e($qi['semester']) ?>/<?= e($qi['academic_year']) ?></td>
+                                                    <td class="text-center">
+                                                        <strong style="font-size:15px; color:var(--primary);"><?= format_score_num((float)$qi['score']) ?></strong>
+                                                        <span style="font-size:12px; color:var(--text-muted);">/ <?= (int)$qi['max_score'] > 0 ? (int)$qi['max_score'] : '-' ?></span>
+                                                    </td>
+                                                    <td>
+                                                        <div style="display:flex; align-items:center; gap:8px;">
+                                                            <div class="progress-track">
+                                                                <div class="progress-fill <?= e($qi['eval']['bar']) ?>" style="width:<?= min(100, (float)$qi['percent']) ?>%;"></div>
+                                                            </div>
+                                                            <strong><?= number_format((float)$qi['percent'], 1) ?>%</strong>
+                                                        </div>
+                                                    </td>
+                                                    <td class="text-center">
+                                                        <span class="badge <?= e($qi['eval']['class']) ?>"><?= e($qi['eval']['label']) ?></span>
+                                                    </td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </div>
+            </div>
 
             <!-- สรุปสถิติเวลาเรียนรายวิชา (เช็คชื่อ) -->
             <div class="card" style="margin-bottom:20px;">

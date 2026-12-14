@@ -5,7 +5,7 @@ require_admin('../');
 $pdo = db();
 $now = date('Y-m-d H:i:s');
 
-$projects = $pdo->query('SELECT * FROM exam_projects ORDER BY academic_year DESC, semester DESC, id DESC')->fetchAll();
+$projects = $pdo->query("SELECT * FROM exam_projects WHERE COALESCE(project_scope, 'central') = 'central' ORDER BY academic_year DESC, semester DESC, id DESC")->fetchAll();
 $selectedProjectId = isset($_GET['project']) ? (int)$_GET['project'] : (!empty($projects) ? (int)$projects[0]['id'] : 0);
 $levelFilter       = trim((string)($_GET['level'] ?? ''));
 

@@ -216,6 +216,8 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
                         $kCnt    = (int)$es['key_sets_count'];
                         $gCnt    = (int)$es['graded_count'];
                         $tStu    = (int)$es['target_students'];
+                        $isQuiz  = ((string)($es['project_scope'] ?? 'central') === 'quiz');
+                        $isPub   = ((int)$es['is_published'] === 1);
                         $stCode  = strtolower((string)($es['submission_status'] ?? 'draft'));
                         $stMeta  = exam_submission_status_meta($stCode);
                         $revNote = trim((string)($es['review_note'] ?? ''));
@@ -223,16 +225,23 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
                         <tr>
                             <td>
                                 <strong><?= e($es['project_name']) ?></strong>
-                                <div style="font-size:12px; color:var(--text-muted);">ภาคเรียน <?= e($es['semester']) ?>/<?= e($es['academic_year']) ?></div>
+                                <div style="font-size:12px; color:var(--text-muted);">
+                                    ภาคเรียน <?= e($es['semester']) ?>/<?= e($es['academic_year']) ?>
+                                    · <?= $isQuiz ? '<strong style="color:var(--success);">ข้อสอบย่อย (ไม่อิงวิชาการ)</strong>' : 'สอบกลาง (วิชาการ)' ?>
+                                </div>
                             </td>
                             <td>
                                 <strong><?= e($es['subject_code']) ?></strong> — <?= e($es['subject_name']) ?>
-                                <div style="font-size:12px; color:var(--text-muted);">ระดับชั้น <?= e($es['class_level']) ?> · <?= (int)$es['total_questions'] ?> ข้อ (<?= max(10, (int)($es['exam_duration'] ?? 60)) ?> นาที)</div>
+                                <div style="font-size:12px; color:var(--text-muted);">ระดับชั้น <?= e($es['class_level']) ?> · <?= (int)$es['total_questions'] ?> ข้อ (<?= max(5, (int)($es['exam_duration'] ?? 60)) ?> นาที)</div>
                             </td>
                             <td class="text-center">
-                                <span class="badge <?= e($stMeta['badge']) ?>"><?= e($stMeta['short']) ?></span>
-                                <?php if ($revNote !== ''): ?>
-                                    <div style="font-size:11px; color:<?= $stCode === 'revision' ? 'var(--danger)' : 'var(--success)' ?>; margin-top:3px;"><?= e(truncate_text($revNote, 48, '...')) ?></div>
+                                <?php if ($isQuiz): ?>
+                                    <span class="badge <?= $isPub ? 'badge-published' : 'badge-draft' ?>"><?= $isPub ? 'แสดงในหน้านักเรียน' : 'ซ่อนผลไว้ก่อน' ?></span>
+                                <?php else: ?>
+                                    <span class="badge <?= e($stMeta['badge']) ?>"><?= e($stMeta['short']) ?></span>
+                                    <?php if ($revNote !== ''): ?>
+                                        <div style="font-size:11px; color:<?= $stCode === 'revision' ? 'var(--danger)' : 'var(--success)' ?>; margin-top:3px;"><?= e(truncate_text($revNote, 48, '...')) ?></div>
+                                    <?php endif; ?>
                                 <?php endif; ?>
                             </td>
                             <td class="text-center">
@@ -261,8 +270,8 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
                                     <a href="score_report.php?es_id=<?= $esId ?>" class="btn btn-secondary btn-sm" title="รายงานผลคะแนนรายวิชา">
                                         <?= svg_icon('chart', 13) ?> รายงานสอบ
                                     </a>
-                                    <?php if ($stCode === 'draft' || $stCode === 'revision'): ?>
-                                        <a href="exam_submit.php?focus=<?= $esId ?>" class="btn btn-primary btn-sm" title="ส่งข้อสอบให้ฝ่ายวิชาการตรวจรับ">
+                                    <?php if (!$isQuiz && ($stCode === 'draft' || $stCode === 'revision')): ?>
+                                        <a href="exam_submit.php?mode=central&focus=<?= $esId ?>#centralExams" class="btn btn-primary btn-sm" title="ส่งข้อสอบให้ฝ่ายวิชาการตรวจรับ">
                                             <?= svg_icon('send', 13) ?> ส่งวิชาการ
                                         </a>
                                     <?php endif; ?>

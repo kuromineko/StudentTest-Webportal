@@ -6,7 +6,7 @@ $pdo = db();
 $s   = get_settings();
 $evalQuestions = get_eval_questions($s);
 
-$projects = $pdo->query('SELECT id, project_name, academic_year, semester FROM exam_projects ORDER BY academic_year DESC, semester DESC, id DESC')->fetchAll();
+$projects = $pdo->query("SELECT id, project_name, academic_year, semester FROM exam_projects WHERE COALESCE(project_scope, 'central') = 'central' ORDER BY academic_year DESC, semester DESC, id DESC")->fetchAll();
 $filterPid = isset($_GET['project']) ? (int)$_GET['project'] : 0;
 
 $whereSql = $filterPid > 0 ? 'WHERE te.portal_project_id = :pid' : '';

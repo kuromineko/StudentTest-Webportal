@@ -275,13 +275,38 @@ render_teacher_layout_start('สร้างกระดาษคำถาม & 
 </div>
 
 <?php
+$curScope     = (string)($activeSubject['project_scope'] ?? 'central');
+$curIsQuiz    = ($curScope === 'quiz');
+$curQuizPub   = ((int)($activeSubject['is_published'] ?? 0) === 1);
 $curSubStatus = strtolower((string)($activeSubject['submission_status'] ?? 'draft'));
 $curSubMeta   = exam_submission_status_meta($curSubStatus);
 $curTotQ      = max(1, (int)$activeSubject['total_questions'] ?: ($bankCount > 0 ? min(100, $bankCount) : 20));
-$curDur       = max(10, (int)($activeSubject['exam_duration'] ?? $curExamMinutes));
+$curDur       = max(5, (int)($activeSubject['exam_duration'] ?? $curExamMinutes));
 $curTNote     = trim((string)($activeSubject['teacher_note'] ?? ''));
 $curRevNote   = trim((string)($activeSubject['review_note'] ?? ''));
 ?>
+<?php if ($curIsQuiz): ?>
+<div class="card" style="margin-bottom:20px; border-left:4px solid var(--success);">
+    <div class="card-body" style="padding:14px 18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
+        <div>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span class="badge badge-published">ข้อสอบย่อยรายวิชา (ครูจัดเอง · ไม่อิงฝ่ายวิชาการ)</span>
+                <span class="badge <?= $curQuizPub ? 'badge-excellent' : 'badge-draft' ?>"><?= $curQuizPub ? 'แสดงผลในหน้านักเรียนแล้ว' : 'ซ่อนผลไว้ก่อน' ?></span>
+                <span style="font-size:13px; color:var(--text-muted);">จำนวน <?= $curTotQ ?> ข้อ (<?= $curDur ?> นาที) · เฉลย <?= count($savedSets) ?> ชุด</span>
+            </div>
+        </div>
+        <form method="post" action="exam_submit.php" style="margin:0;">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="toggle_quiz_publish">
+            <input type="hidden" name="es_id" value="<?= $esId ?>">
+            <input type="hidden" name="return_to" value="exam_paper">
+            <button type="submit" class="btn <?= $curQuizPub ? 'btn-warning' : 'btn-success' ?> btn-sm">
+                <?= svg_icon($curQuizPub ? 'eye_off' : 'eye', 14) ?> <?= $curQuizPub ? 'ซ่อนผลจากหน้านักเรียน' : 'เปิดแสดงผลในหน้ารายวิชานักเรียน' ?>
+            </button>
+        </form>
+    </div>
+</div>
+<?php else: ?>
 <div class="card" style="margin-bottom:20px; border-left:4px solid <?= $curSubStatus === 'approved' ? 'var(--success)' : ($curSubStatus === 'revision' ? 'var(--danger)' : 'var(--accent)') ?>;">
     <div class="card-body" style="padding:14px 18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
         <div>
@@ -312,6 +337,7 @@ $curRevNote   = trim((string)($activeSubject['review_note'] ?? ''));
         <?php endif; ?>
     </div>
 </div>
+<?php endif; ?>
 
 <div class="form-grid-2" style="margin-bottom:22px; align-items:start;">
     <!-- 1. ตั้งค่ากระดาษคำถามและสุ่มสร้างชุดข้อสอบ (ตรงมาตรฐาน Desktop QuestionPaperGeneratorWindow) -->

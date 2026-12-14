@@ -29,8 +29,8 @@ if ($docToken === '' && $projectId > 0) {
     $student   = require_student();
     $studentId = (string)$student['student_id'];
 
-    // ดึงข้อมูลโครงการที่ประกาศผลแล้ว
-    $pStmt = $pdo->prepare('SELECT * FROM exam_projects WHERE id = :pid AND is_published = 1 LIMIT 1');
+    // ดึงข้อมูลโครงการสอบกลางที่ประกาศผลแล้ว (ไม่รวมข้อสอบย่อยของครูผู้สอน)
+    $pStmt = $pdo->prepare("SELECT * FROM exam_projects WHERE id = :pid AND is_published = 1 AND COALESCE(project_scope, 'central') = 'central' LIMIT 1");
     $pStmt->execute([':pid' => $projectId]);
     $project = $pStmt->fetch();
 

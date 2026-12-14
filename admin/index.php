@@ -3,15 +3,15 @@ require_once dirname(__DIR__) . '/includes/bootstrap.php';
 require_admin('../');
 
 $pdo = db();
-$projectsTotal = (int)$pdo->query('SELECT COUNT(*) FROM exam_projects')->fetchColumn();
-$projectsPub   = (int)$pdo->query('SELECT COUNT(*) FROM exam_projects WHERE is_published = 1')->fetchColumn();
-$masterSubj    = (int)$pdo->query('SELECT COUNT(*) FROM subjects')->fetchColumn();
-$teachersTotal = (int)$pdo->query('SELECT COUNT(*) FROM teachers')->fetchColumn();
-$studentsTotal = (int)$pdo->query('SELECT COUNT(*) FROM students')->fetchColumn();
-$resultsTotal  = (int)$pdo->query('SELECT COUNT(*) FROM exam_results')->fetchColumn();
-$gradeTotal    = (int)$pdo->query('SELECT COUNT(*) FROM grade_structures')->fetchColumn();
+$projectsTotal      = (int)$pdo->query("SELECT COUNT(*) FROM exam_projects WHERE COALESCE(project_scope, 'central') = 'central'")->fetchColumn();
+$projectsPub        = (int)$pdo->query("SELECT COUNT(*) FROM exam_projects WHERE is_published = 1 AND COALESCE(project_scope, 'central') = 'central'")->fetchColumn();
+$masterSubj         = (int)$pdo->query('SELECT COUNT(*) FROM subjects')->fetchColumn();
+$teachersTotal      = (int)$pdo->query('SELECT COUNT(*) FROM teachers')->fetchColumn();
+$studentsTotal      = (int)$pdo->query('SELECT COUNT(*) FROM students')->fetchColumn();
+$resultsTotal       = (int)$pdo->query("SELECT COUNT(*) FROM exam_results er INNER JOIN exam_projects ep ON ep.id = er.portal_project_id WHERE COALESCE(ep.project_scope, 'central') = 'central'")->fetchColumn();
+$gradeTotal         = (int)$pdo->query('SELECT COUNT(*) FROM grade_structures')->fetchColumn();
 $gradePending       = (int)$pdo->query('SELECT COUNT(*) FROM grade_structures WHERE is_published = 0')->fetchColumn();
-$examPendingReview  = (int)$pdo->query("SELECT COUNT(*) FROM exam_subjects WHERE submission_status = 'submitted'")->fetchColumn();
+$examPendingReview  = (int)$pdo->query("SELECT COUNT(*) FROM exam_subjects es INNER JOIN exam_projects ep ON ep.id = es.portal_project_id WHERE es.submission_status = 'submitted' AND COALESCE(ep.project_scope, 'central') = 'central'")->fetchColumn();
 $annActive          = (int)$pdo->query('SELECT COUNT(*) FROM announcements WHERE is_active = 1')->fetchColumn();
 
 $recentLogs = $pdo->query('SELECT * FROM import_logs ORDER BY id DESC LIMIT 8')->fetchAll();

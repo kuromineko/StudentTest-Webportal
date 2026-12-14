@@ -115,7 +115,7 @@ function db(bool $closeConnection = false): ?PDO
     $pdo->exec('PRAGMA foreign_keys = ON;');
 
     // Run schema migration ONLY when schema version changes (avoids write-locks on every read request!)
-    $targetVersion = 8;
+    $targetVersion = 9;
     $curVersion = (int)$pdo->query('PRAGMA user_version;')->fetchColumn();
     if ($curVersion < $targetVersion) {
         init_portal_schema($pdo);
@@ -485,6 +485,19 @@ function init_portal_schema(PDO $pdo): void
     }
     if (!isset($stuCols['citizen_last4_hash'])) {
         $pdo->exec("ALTER TABLE students ADD COLUMN citizen_last4_hash TEXT NOT NULL DEFAULT ''");
+    }
+
+    // Ensure project_scope ('central' | 'quiz') and owner_teacher_code exist on exam_projects for v2.6 independent teacher quizzes
+    $epCols = [];
+    foreach ($pdo->query('PRAGMA table_info(exam_projects)')->fetchAll() as $col) {
+        $epCols[strtolower((string)$col['name'])] = true;
+    }
+    if (!isset($epCols['project_scope'])) {
+        $pdo->exec("ALTER TABLE exam_projects ADD COLUMN project_scope TEXT NOT NULL DEFAULT 'central'");
+        $pdo->exec("UPDATE exam_projects SET project_scope = 'quiz' WHERE project_name LIKE 'สอบย่อย%'");
+    }
+    if (!isset($epCols['owner_teacher_code'])) {
+        $pdo->exec("ALTER TABLE exam_projects ADD COLUMN owner_teacher_code TEXT NOT NULL DEFAULT ''");
     }
 
     // Ensure teacher_code and v2.4 teacher-submission workflow columns exist on exam_subjects

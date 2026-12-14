@@ -5,13 +5,13 @@ require_portal_installed('');
 $s = get_settings();
 $pdo = db();
 
-// สถิติภาพรวมสำหรับแสดงบนหน้าแรก (นับเฉพาะโครงการที่ประกาศผลแล้ว)
-$publishedProjectsCount = (int)$pdo->query('SELECT COUNT(*) FROM exam_projects WHERE is_published = 1')->fetchColumn();
-$subjectsCount          = (int)$pdo->query('SELECT COUNT(*) FROM exam_subjects es INNER JOIN exam_projects ep ON ep.id = es.portal_project_id WHERE ep.is_published = 1')->fetchColumn();
+// สถิติภาพรวมสำหรับแสดงบนหน้าแรก (นับเฉพาะโครงการสอบกลางของฝ่ายวิชาการที่ประกาศผลแล้ว)
+$publishedProjectsCount = (int)$pdo->query("SELECT COUNT(*) FROM exam_projects WHERE is_published = 1 AND COALESCE(project_scope, 'central') = 'central'")->fetchColumn();
+$subjectsCount          = (int)$pdo->query("SELECT COUNT(*) FROM exam_subjects es INNER JOIN exam_projects ep ON ep.id = es.portal_project_id WHERE ep.is_published = 1 AND COALESCE(ep.project_scope, 'central') = 'central'")->fetchColumn();
 $studentsCount          = (int)$pdo->query('SELECT COUNT(*) FROM students')->fetchColumn();
-$resultsCount           = (int)$pdo->query('SELECT COUNT(*) FROM exam_results er INNER JOIN exam_projects ep ON ep.id = er.portal_project_id WHERE ep.is_published = 1')->fetchColumn();
+$resultsCount           = (int)$pdo->query("SELECT COUNT(*) FROM exam_results er INNER JOIN exam_projects ep ON ep.id = er.portal_project_id WHERE ep.is_published = 1 AND COALESCE(ep.project_scope, 'central') = 'central'")->fetchColumn();
 
-$latestProject = $pdo->query('SELECT project_name, semester, academic_year FROM exam_projects WHERE is_published = 1 ORDER BY academic_year DESC, semester DESC, id DESC LIMIT 1')->fetch();
+$latestProject = $pdo->query("SELECT project_name, semester, academic_year FROM exam_projects WHERE is_published = 1 AND COALESCE(project_scope, 'central') = 'central' ORDER BY academic_year DESC, semester DESC, id DESC LIMIT 1")->fetch();
 
 $hasBanner = !empty($s['home_banner_image']) && is_file(ST_ROOT . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $s['home_banner_image']));
 $heroStyle = $hasBanner ? ' style="background-image:url(\'' . e($s['home_banner_image']) . '\');"' : '';
