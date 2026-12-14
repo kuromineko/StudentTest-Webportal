@@ -10,7 +10,7 @@ if (!defined('ST_ROOT')) {
     define('ST_ROOT', dirname(__DIR__));
 }
 if (!defined('ST_PORTAL_VERSION')) {
-    define('ST_PORTAL_VERSION', '2.10.0');
+    define('ST_PORTAL_VERSION', '2.11.0');
 }
 if (!defined('ST_GITHUB_REPO')) {
     define('ST_GITHUB_REPO', 'kuromineko/StudentTest-Webportal');
@@ -362,6 +362,37 @@ function format_thai_date_only(?string $dt): string
     $m = $monthsFull[(int)date('n', $ts)];
     $y = (int)date('Y', $ts) + 543;
     return "{$d} {$m} พ.ศ. {$y}";
+}
+
+/**
+ * Alias for format_thai_date_only() so both names work seamlessly across all modules
+ */
+function format_thai_date(?string $dt): string
+{
+    return format_thai_date_only($dt);
+}
+
+/**
+ * Format official Thai government letter date (without "พ.ศ.", e.g. "15 ธันวาคม 2569") and parts
+ */
+function format_thai_date_parts(?string $dt): array
+{
+    if (empty($dt)) {
+        return ['day' => '', 'month' => '', 'year' => '', 'official' => ''];
+    }
+    $ts = strtotime($dt);
+    if ($ts === false) {
+        return ['day' => '', 'month' => '', 'year' => '', 'official' => (string)$dt];
+    }
+    $d = (string)(int)date('j', $ts);
+    $m = thai_month_name((int)date('n', $ts));
+    $y = (string)((int)date('Y', $ts) + 543);
+    return [
+        'day'      => $d,
+        'month'    => $m,
+        'year'     => $y,
+        'official' => "{$d} {$m} {$y}",
+    ];
 }
 
 /**

@@ -440,7 +440,8 @@ $followUpLabels = [
 
 $pp6Href   = 'pp6_print.php?student_id=' . rawurlencode($sid) . '&semester=' . rawurlencode($semester) . '&year=' . rawurlencode($acadYear);
 $visitPrt  = 'homeroom_visit_print.php?student_id=' . rawurlencode($sid) . '&semester=' . rawurlencode($semester) . '&year=' . rawurlencode($acadYear);
-$discPrt   = 'discipline_print.php?mode=student_conduct&student_id=' . rawurlencode($sid) . '&semester=' . rawurlencode($semester) . '&year=' . rawurlencode($acadYear);
+$discBaseQ = 'student_id=' . rawurlencode($sid) . '&semester=' . rawurlencode($semester) . '&year=' . rawurlencode($acadYear);
+$discPrt   = 'discipline_print.php?mode=student_conduct&' . $discBaseQ;
 
 render_teacher_layout_start("แฟ้มดูแลนักเรียนรายบุคคล — {$stu['student_name']} ({$roomLabel})", 'homeroom_student');
 ?>
@@ -471,8 +472,11 @@ render_teacher_layout_start("แฟ้มดูแลนักเรียนร
 
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <a href="homeroom.php?hr_id=<?= $hrId ?>" class="btn btn-secondary btn-sm"><?= svg_icon('arrow_left', 13) ?> กลับหน้าห้อง</a>
-            <a href="<?= e($discPrt) ?>" target="_blank" class="btn btn-secondary btn-sm"><?= svg_icon('shield', 13) ?> พิมพ์ประวัติความประพฤติ</a>
-            <a href="<?= e($visitPrt) ?>" target="_blank" class="btn btn-warning btn-sm"><?= svg_icon('print', 13) ?> พิมพ์ประวัติ &amp; เยี่ยมบ้าน A4</a>
+            <a href="<?= e($discPrt) ?>" target="_blank" class="btn btn-secondary btn-sm"><?= svg_icon('shield', 13) ?> ประวัติความประพฤติ</a>
+            <a href="discipline_print.php?mode=investigation&<?= e($discBaseQ) ?>" target="_blank" class="btn btn-secondary btn-sm">กน.01 สอบสวน</a>
+            <a href="discipline_print.php?mode=parent_summon&<?= e($discBaseQ) ?>" target="_blank" class="btn btn-warning btn-sm">กน.03 เชิญผู้ปกครอง</a>
+            <a href="discipline_print.php?mode=probation&<?= e($discBaseQ) ?>" target="_blank" class="btn btn-danger btn-sm">กน.04 ทัณฑ์บน</a>
+            <a href="<?= e($visitPrt) ?>" target="_blank" class="btn btn-secondary btn-sm"><?= svg_icon('print', 13) ?> เยี่ยมบ้าน A4</a>
             <a href="<?= e($pp6Href) ?>" target="_blank" class="btn btn-primary btn-sm"><?= svg_icon('print', 13) ?> พิมพ์ ปพ.6</a>
         </div>
     </div>

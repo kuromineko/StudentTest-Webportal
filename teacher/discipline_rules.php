@@ -8,7 +8,10 @@ require_once dirname(__DIR__) . '/includes/bootstrap.php';
 $actor    = require_student_affairs('../');
 $pdo      = db();
 $condCfg  = conduct_config();
+$sAll     = get_settings();
 $deptName = $condCfg['dept_name'];
+$defEmbl  = (string)($sAll['letter_default_emblem'] ?? 'garuda');
+$defPref  = (string)($sAll['letter_doc_prefix'] ?? 'ศธ 04000/');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verify_csrf()) {
@@ -22,6 +25,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'save_conduct_config') {
         $newDept = trim((string)($_POST['student_affairs_dept_name'] ?? '')) ?: 'ฝ่ายกิจการนักเรียน';
         $newHead = trim((string)($_POST['student_affairs_head_name'] ?? ''));
+        $newEmbl = strtolower(trim((string)($_POST['letter_default_emblem'] ?? 'garuda')));
+        if (!in_array($newEmbl, ['garuda', 'school', 'none'], true)) $newEmbl = 'garuda';
+        $newPref = trim((string)($_POST['letter_doc_prefix'] ?? 'ศธ 04000/')) ?: 'ศธ 04000/';
         $base    = max(10, min(1000, (int)($_POST['conduct_base_score'] ?? 100)));
         $warn    = max(0, min($base, (int)($_POST['conduct_warn_threshold'] ?? 80)));
         $summon  = max(0, min($warn, (int)($_POST['conduct_summon_threshold'] ?? 70)));
@@ -38,6 +44,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         save_settings([
             'student_affairs_dept_name'   => $newDept,
             'student_affairs_head_name'   => $newHead,
+            'letter_default_emblem'       => $newEmbl,
+            'letter_doc_prefix'           => $newPref,
             'conduct_base_score'          => (string)$base,
             'conduct_warn_threshold'      => (string)$warn,
             'conduct_summon_threshold'    => (string)$summon,
@@ -83,7 +91,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $condCfg  = conduct_config();
+$sAll     = get_settings();
 $deptName = $condCfg['dept_name'];
+$defEmbl  = (string)($sAll['letter_default_emblem'] ?? 'garuda');
+$defPref  = (string)($sAll['letter_doc_prefix'] ?? 'ศธ 04000/');
 $rules    = $pdo->query('SELECT * FROM discipline_rules ORDER BY rule_type ASC, sort_order ASC, id ASC')->fetchAll();
 
 $useTeacherShell = is_teacher_logged_in();
@@ -119,6 +130,18 @@ if ($useTeacherShell) {
             <div class="form-group" style="margin:0;">
                 <label class="form-label">ชื่อหัวหน้าฝ่าย (ลงนาม A4)</label>
                 <input type="text" name="student_affairs_head_name" class="form-control" value="<?= e($condCfg['head_name']) ?>" placeholder="ชื่อ-สกุล หัวหน้าฝ่าย">
+            </div>
+            <div class="form-group" style="margin:0;">
+                <label class="form-label">หัวตราตั้งต้นหนังสือเชิญ (กน.03)</label>
+                <select name="letter_default_emblem" class="form-control">
+                    <option value="garuda" <?= $defEmbl === 'garuda' ? 'selected' : '' ?>>ตราครุฑ (หนังสือราชการ)</option>
+                    <option value="school" <?= $defEmbl === 'school' ? 'selected' : '' ?>>ตราโรงเรียน</option>
+                    <option value="none" <?= $defEmbl === 'none' ? 'selected' : '' ?>>ไม่ใส่ตรา</option>
+                </select>
+            </div>
+            <div class="form-group" style="margin:0;">
+                <label class="form-label">รหัสเลขที่หนังสือราชการตั้งต้น</label>
+                <input type="text" name="letter_doc_prefix" class="form-control" value="<?= e($defPref) ?>" placeholder="เช่น ศธ 04267.31/">
             </div>
             <div class="form-group" style="margin:0;">
                 <label class="form-label">คะแนนตั้งต้นทุกคน</label>
@@ -274,3 +297,4 @@ if ($useTeacherShell) {
     echo '</div></body></html>';
 }
 ?>
+

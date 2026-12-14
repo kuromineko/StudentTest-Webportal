@@ -80,6 +80,8 @@ function default_portal_settings(): array
         // ระบบกิจการนักเรียน / ฝ่ายปกครอง และเกณฑ์คะแนนความประพฤติ (ปรับชื่อฝ่ายและเกณฑ์ได้อิสระ)
         'student_affairs_dept_name'   => 'ฝ่ายกิจการนักเรียน',
         'student_affairs_head_name'   => '',
+        'letter_default_emblem'       => 'garuda',
+        'letter_doc_prefix'           => 'ศธ 04000/',
         'conduct_base_score'          => '100',
         'conduct_warn_threshold'      => '80',
         'conduct_summon_threshold'    => '70',

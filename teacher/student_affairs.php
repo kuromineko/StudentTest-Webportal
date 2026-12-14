@@ -248,6 +248,9 @@ if ($useTeacherShell) {
             </span>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <a href="discipline_print.php?mode=parent_meeting&level=<?= rawurlencode($lvlFilt) ?>&room=<?= rawurlencode($rmFilt) ?>&semester=<?= rawurlencode($semester) ?>&year=<?= rawurlencode($acadYear) ?>" target="_blank" class="btn btn-secondary btn-sm">
+                <?= svg_icon('document', 14) ?> หนังสือประชุมผู้ปกครอง (+ใบตอบรับ)
+            </a>
             <a href="discipline_rules.php" class="btn btn-warning btn-sm">
                 <?= svg_icon('settings', 14) ?> ตั้งเกณฑ์หักคะแนนเช็คชื่อ &amp; กฎระเบียบ
             </a>
@@ -468,8 +471,8 @@ if ($useTeacherShell) {
                     <th class="text-center" style="width:90px;">เพิ่ม (+)</th>
                     <th class="text-center" style="width:120px;">หัก (พฤติกรรม/เช็คชื่อ)</th>
                     <th class="text-center" style="width:110px;">คะแนนคงเหลือ</th>
-                    <th class="text-center" style="width:130px;">ระดับสถานะ</th>
-                    <th class="text-center" style="width:185px;">เอกสารทางการ A4</th>
+                    <th class="text-center" style="width:120px;">ระดับสถานะ</th>
+                    <th class="text-center" style="width:260px;">พิมพ์แบบฟอร์ม (กน.01 / กน.03 / กน.04)</th>
                 </tr>
             </thead>
             <tbody>
@@ -509,10 +512,16 @@ if ($useTeacherShell) {
                             <td class="text-center">
                                 <div style="display:inline-flex; gap:4px; flex-wrap:wrap; justify-content:center;">
                                     <a href="discipline_print.php?mode=student_conduct&<?= e($stQ) ?>" target="_blank" class="btn btn-secondary btn-sm" title="ใบรายงานคะแนนความประพฤติรายบุคคล A4">
-                                        <?= svg_icon('document', 12) ?> ประวัติ
+                                        ประวัติ
                                     </a>
-                                    <a href="discipline_print.php?mode=parent_summon&<?= e($stQ) ?>" target="_blank" class="btn btn-warning btn-sm" title="หนังสือเชิญผู้ปกครอง A4">
-                                        <?= svg_icon('print', 12) ?> เชิญผู้ปกครอง
+                                    <a href="discipline_print.php?mode=investigation&<?= e($stQ) ?>" target="_blank" class="btn btn-secondary btn-sm" title="แบบ กน.01 บันทึกการสอบสวนพฤติกรรมนักเรียน">
+                                        กน.01
+                                    </a>
+                                    <a href="discipline_print.php?mode=parent_summon&<?= e($stQ) ?>" target="_blank" class="btn btn-warning btn-sm" title="แบบ กน.03 หนังสือเชิญผู้ปกครองพบเพื่อปรึกษาหารือ">
+                                        กน.03
+                                    </a>
+                                    <a href="discipline_print.php?mode=probation&<?= e($stQ) ?>" target="_blank" class="btn btn-danger btn-sm" title="แบบ กน.04 หนังสือทำทัณฑ์บนนักเรียน">
+                                        กน.04
                                     </a>
                                 </div>
                             </td>
@@ -544,3 +553,4 @@ if ($useTeacherShell) {
     echo '</div></body></html>';
 }
 ?>
+

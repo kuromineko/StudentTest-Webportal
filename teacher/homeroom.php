@@ -192,6 +192,7 @@ $pp6RoomHref   = 'pp6_print.php?' . $roomParams;
 $rosterHref    = 'homeroom_roster_print.php?' . $roomParams;
 $visitRoomHref = 'homeroom_visit_print.php?' . $roomParams;
 $discRoomHref  = 'discipline_print.php?mode=room_report&' . $roomParams;
+$meetRoomHref  = 'discipline_print.php?mode=parent_meeting&scope=room&' . $roomParams;
 $saDeptName    = student_affairs_dept_name();
 $hrAttHref     = 'homeroom_attendance.php?hr_id=' . $hrId . '&semester=' . rawurlencode($semester) . '&year=' . rawurlencode($acadYear);
 
@@ -232,6 +233,9 @@ render_teacher_layout_start("ระบบครูที่ปรึกษา �
             </a>
             <a href="<?= e($discRoomHref) ?>" target="_blank" class="btn btn-secondary btn-sm">
                 <?= svg_icon('shield', 14) ?> พิมพ์รายงานส่ง<?= e($saDeptName) ?>
+            </a>
+            <a href="<?= e($meetRoomHref) ?>" target="_blank" class="btn btn-secondary btn-sm">
+                <?= svg_icon('document', 14) ?> หนังสือประชุมผู้ปกครอง (+ใบตอบรับ)
             </a>
             <a href="<?= e($baseUrl) ?>&export=directory_xlsx" class="btn btn-secondary btn-sm">
                 <?= svg_icon('excel', 14) ?> ทำเนียบห้อง (Excel)
