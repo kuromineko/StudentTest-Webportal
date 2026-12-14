@@ -169,6 +169,12 @@ render_teacher_layout_start("ระบบครูที่ปรึกษา �
                 <?php endforeach; ?>
             </select>
             <span class="badge badge-fair"><?= e($activeHr['advisor_role']) ?></span>
+            <?php if (count($analytics['advisors']) >= 2): ?>
+                <span style="font-size:12.5px; color:var(--text-muted);">
+                    ครูที่ปรึกษาประจำห้อง (<?= count($analytics['advisors']) ?> คน):
+                    <strong><?= e(implode(' / ', array_map(fn($a) => (string)$a['teacher_name'], $analytics['advisors']))) ?></strong>
+                </span>
+            <?php endif; ?>
         </form>
 
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -438,3 +444,4 @@ document.getElementById('btnFillDefaultPp6')?.addEventListener('click', function
 </script>
 
 <?php render_teacher_layout_end(); ?>
+

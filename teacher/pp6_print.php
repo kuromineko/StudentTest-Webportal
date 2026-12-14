@@ -68,14 +68,21 @@ if (empty($students)) {
     exit('ไม่พบรายชื่อนักเรียนในเงื่อนไขที่เลือก');
 }
 
+$advisorList  = [];
 $advisorNames = [];
 foreach ($advisors as $ad) {
-    if (trim((string)$ad['teacher_name']) !== '') {
-        $advisorNames[] = trim((string)$ad['teacher_name']);
+    $nm = trim((string)$ad['teacher_name']);
+    if ($nm !== '') {
+        $advisorNames[] = $nm;
+        $advisorList[]  = [
+            'name' => $nm,
+            'role' => trim((string)($ad['advisor_role'] ?? '')) ?: 'ครูที่ปรึกษาประจำชั้น',
+        ];
     }
 }
 $advisorDisp  = !empty($advisorNames) ? implode(' / ', $advisorNames) : '..................................................';
 $primaryAdv   = !empty($advisorNames) ? $advisorNames[0] : '';
+$multiAdvisor = count($advisorList) >= 2;
 
 $logoPath     = trim((string)($s['school_logo'] ?? ''));
 $hasLogo      = ($logoPath !== '' && is_file(ST_ROOT . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $logoPath)));
@@ -198,7 +205,12 @@ $docTitle     = count($students) === 1
             display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
             margin-top: 12px; text-align: center; font-size: 9.8pt;
         }
-        .sig-line { margin-top: 22px; }
+        .sig-grid-multi {
+            display: grid; gap: 6px 14px;
+            margin-top: 10px; text-align: center; font-size: 9.6pt;
+        }
+        .sig-line { margin-top: 20px; }
+        .sig-grid-multi .sig-line { margin-top: 16px; }
         .parent-box {
             margin-top: 8px; border: 1px solid var(--line); padding: 6px 10px; font-size: 9.8pt;
         }
@@ -363,24 +375,48 @@ $docTitle     = count($students) === 1
             </div>
         </div>
 
-        <!-- ช่องลงนามทางการ 3 ระดับ -->
-        <div class="sig-grid">
-            <div>
-                <div class="sig-line">ลงชื่อ ....................................................</div>
-                <div>( <?= e($primaryAdv !== '' ? $primaryAdv : '............................................') ?> )</div>
-                <div>ครูที่ปรึกษาประจำชั้น</div>
+        <!-- ช่องลงนามทางการ (รองรับครูที่ปรึกษา 1 คน หรือ 2+ คนอัตโนมัติ) -->
+        <?php if ($multiAdvisor): ?>
+            <div class="sig-grid-multi" style="grid-template-columns:repeat(<?= min(3, count($advisorList)) ?>, 1fr);">
+                <?php foreach ($advisorList as $advItem): ?>
+                    <div>
+                        <div class="sig-line">ลงชื่อ ....................................................</div>
+                        <div>( <?= e($advItem['name']) ?> )</div>
+                        <div><?= e($advItem['role']) ?></div>
+                    </div>
+                <?php endforeach; ?>
             </div>
-            <div>
-                <div class="sig-line">ลงชื่อ ....................................................</div>
-                <div>( <?= e($signerName !== '' ? $signerName : '............................................') ?> )</div>
-                <div><?= e($signerTitle) ?></div>
+            <div class="sig-grid-multi" style="grid-template-columns:repeat(2, 1fr); margin-top:6px;">
+                <div>
+                    <div class="sig-line">ลงชื่อ ....................................................</div>
+                    <div>( <?= e($signerName !== '' ? $signerName : '............................................') ?> )</div>
+                    <div><?= e($signerTitle) ?></div>
+                </div>
+                <div>
+                    <div class="sig-line">ลงชื่อ ....................................................</div>
+                    <div>( <?= e($directorName !== '' ? $directorName : '............................................') ?> )</div>
+                    <div><?= e($directorTitle) ?></div>
+                </div>
             </div>
-            <div>
-                <div class="sig-line">ลงชื่อ ....................................................</div>
-                <div>( <?= e($directorName !== '' ? $directorName : '............................................') ?> )</div>
-                <div><?= e($directorTitle) ?></div>
+        <?php else: ?>
+            <div class="sig-grid">
+                <div>
+                    <div class="sig-line">ลงชื่อ ....................................................</div>
+                    <div>( <?= e($primaryAdv !== '' ? $primaryAdv : '............................................') ?> )</div>
+                    <div><?= e(!empty($advisorList) ? $advisorList[0]['role'] : 'ครูที่ปรึกษาประจำชั้น') ?></div>
+                </div>
+                <div>
+                    <div class="sig-line">ลงชื่อ ....................................................</div>
+                    <div>( <?= e($signerName !== '' ? $signerName : '............................................') ?> )</div>
+                    <div><?= e($signerTitle) ?></div>
+                </div>
+                <div>
+                    <div class="sig-line">ลงชื่อ ....................................................</div>
+                    <div>( <?= e($directorName !== '' ? $directorName : '............................................') ?> )</div>
+                    <div><?= e($directorTitle) ?></div>
+                </div>
             </div>
-        </div>
+        <?php endif; ?>
 
         <!-- ส่วนรับทราบของผู้ปกครอง -->
         <div class="parent-box">
@@ -397,3 +433,4 @@ $docTitle     = count($students) === 1
 
 </body>
 </html>
+
