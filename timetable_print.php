@@ -83,6 +83,7 @@ $printedAt     = date('Y-m-d H:i:s');
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
+        <?php render_print_font_face(); ?>
         @page { size: A4 landscape; margin: 10mm 12mm; }
         * { box-sizing: border-box; }
         body {
@@ -101,13 +102,13 @@ $printedAt     = date('Y-m-d H:i:s');
             border: 1px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.12); color: #fff;
         }
         .tbtn-gold { background: <?= e($accent) ?>; color: #1A1200; border-color: <?= e($accent) ?>; }
-        .stage { padding: 20px 14px 40px; display: flex; justify-content: center; }
+        .stage { padding: 20px 14px 40px; overflow-x: auto; }
         .a4-land {
-            width: 297mm; min-height: 198mm; background: #fff; padding: 10mm 12mm;
+            width: 297mm; min-height: 198mm; margin: 0 auto; background: #fff; padding: 10mm 12mm;
             box-shadow: 0 12px 34px rgba(15,23,42,0.22); border: 1px solid #CBD5E1;
             display: flex; flex-direction: column;
-            font-family: 'TH SarabunPSK', 'TH Sarabun New', 'Sarabun', Tahoma, sans-serif;
-            font-size: 15pt; line-height: 1.2;
+            font-family: 'Sarabun', 'THSarabunScaled', Tahoma, sans-serif;
+            font-size: 10pt; line-height: 1.35;
         }
         .official-header {
             text-align: center; padding-bottom: 7px; margin-bottom: 10px;
@@ -117,15 +118,15 @@ $printedAt     = date('Y-m-d H:i:s');
             content: ''; position: absolute; left: 0; right: 0; bottom: -5px; height: 1.5px; background: <?= e($accent) ?>;
         }
         .official-logo { width: 52px; height: 52px; object-fit: contain; display: block; margin: 0 auto 2px; }
-        .official-school { margin: 0; font-size: 21pt; font-weight: 700; color: <?= e($primary) ?>; line-height: 1.12; }
-        .official-sub { font-size: 17pt; font-weight: 700; color: #0F172A; margin-top: 2px; }
-        .tt-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14pt; margin-bottom: 12px; }
+        .official-school { margin: 0; font-size: 14.5pt; font-weight: 700; color: <?= e($primary) ?>; line-height: 1.25; }
+        .official-sub { font-size: 11.5pt; font-weight: 700; color: #0F172A; margin-top: 2px; }
+        .tt-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 9.5pt; margin-bottom: 12px; }
         .tt-table th, .tt-table td { border: 1px solid #334155; padding: 5px 4px; text-align: center; vertical-align: middle; word-wrap: break-word; }
         .tt-table thead th { background: #E8EEF7; color: #0F2347; font-weight: 700; }
-        .tt-day { background: #F1F5F9; font-weight: 700; color: <?= e($primary) ?>; font-size: 15pt; }
-        .tt-lunch { background: #FEFCE8; color: #854D0E; font-weight: 700; writing-mode: vertical-rl; font-size: 14pt; }
-        .sig-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: 10px; text-align: center; font-size: 14.5pt; line-height: 1.25; }
-        .audit-foot { margin-top: auto; padding-top: 6px; border-top: 1px solid #CBD5E1; font-size: 11pt; color: #475569; display: flex; justify-content: space-between; }
+        .tt-day { background: #F1F5F9; font-weight: 700; color: <?= e($primary) ?>; font-size: 10pt; }
+        .tt-lunch { background: #FEFCE8; color: #854D0E; font-weight: 700; writing-mode: vertical-rl; font-size: 9.5pt; }
+        .sig-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: 10px; text-align: center; font-size: 9.8pt; line-height: 1.4; }
+        .audit-foot { margin-top: auto; padding-top: 6px; border-top: 1px solid #CBD5E1; font-size: 7.8pt; color: #475569; display: flex; justify-content: space-between; }
         @media print {
             body { background: #fff !important; }
             .no-print { display: none !important; }
@@ -158,7 +159,7 @@ $printedAt     = date('Y-m-d H:i:s');
                 <tr>
                     <th style="width:9%;">วัน / คาบ</th>
                     <?php foreach ($periods as $pNo => $pTime): ?>
-                        <th>คาบ <?= $pNo ?><br><span style="font-size:12pt; font-weight:400;"><?= e($pTime[0]) ?>–<?= e($pTime[1]) ?></span></th>
+                        <th>คาบ <?= $pNo ?><br><span style="font-size:8.2pt; font-weight:400;"><?= e($pTime[0]) ?>–<?= e($pTime[1]) ?></span></th>
                         <?php if ($lunchAfter > 0 && $pNo === $lunchAfter): ?>
                             <th style="width:4.5%; background:#FEF9C3; color:#854D0E;">พัก</th>
                         <?php endif; ?>
@@ -174,16 +175,16 @@ $printedAt     = date('Y-m-d H:i:s');
                             <td>
                                 <?php if ($cell): ?>
                                     <?php if ($cell['subject_code'] !== ''): ?>
-                                        <div style="font-weight:700; color:<?= e($primary) ?>; font-size:13.5pt;"><?= e($cell['subject_code']) ?></div>
+                                        <div style="font-weight:700; color:<?= e($primary) ?>; font-size:9pt;"><?= e($cell['subject_code']) ?></div>
                                     <?php endif; ?>
-                                    <div style="font-weight:700; font-size:14pt;"><?= e($cell['subject_name']) ?></div>
+                                    <div style="font-weight:700; font-size:9.5pt;"><?= e($cell['subject_name']) ?></div>
                                     <?php if ($mode === 'teacher'): ?>
-                                        <div style="font-size:13pt; color:#334155;">ชั้น <?= e($cell['class_level']) ?>/<?= e($cell['room']) ?></div>
+                                        <div style="font-size:8.8pt; color:#334155;">ชั้น <?= e($cell['class_level']) ?>/<?= e($cell['room']) ?></div>
                                     <?php elseif ($cell['teacher_name'] !== ''): ?>
-                                        <div style="font-size:12.5pt; color:#334155;"><?= e($cell['teacher_name']) ?></div>
+                                        <div style="font-size:8.5pt; color:#334155;"><?= e($cell['teacher_name']) ?></div>
                                     <?php endif; ?>
                                     <?php if ($cell['classroom'] !== ''): ?>
-                                        <div style="font-size:12pt; color:#475569;"><?= e($cell['classroom']) ?></div>
+                                        <div style="font-size:8.2pt; color:#475569;"><?= e($cell['classroom']) ?></div>
                                     <?php endif; ?>
                                 <?php endif; ?>
                             </td>

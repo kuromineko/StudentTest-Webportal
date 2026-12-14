@@ -138,6 +138,7 @@ $baseQuery = 'es_id=' . $esId . '&room=' . rawurlencode($roomFilter);
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
+        <?php render_print_font_face(); ?>
         @page {
             size: A4 portrait;
             margin: 12mm 14mm 12mm 14mm;
@@ -228,30 +229,30 @@ $baseQuery = 'es_id=' . $esId . '&room=' . rawurlencode($roomFilter);
 
         .sheet-stage {
             padding: 24px 14px 44px;
-            display: flex;
-            justify-content: center;
+            overflow-x: auto;
         }
 
-        /* เอกสารราชการขนาด A4 มาตรฐานฟอนต์ TH SarabunPSK */
+        /* เอกสารราชการขนาด A4 มาตรฐานฟอนต์ Sarabun (ขนาดเทียบเท่า TH SarabunPSK 16pt บนทุกอุปกรณ์) */
         .a4-sheet {
             width: 210mm;
             min-height: 277mm;
+            margin: 0 auto;
             background: #FFFFFF;
             padding: 12mm 14mm 12mm;
             box-shadow: 0 12px 34px rgba(15, 23, 42, 0.22);
             border: 1px solid #CBD5E1;
             display: flex;
             flex-direction: column;
-            font-family: 'TH SarabunPSK', 'TH Sarabun New', 'Sarabun', Tahoma, sans-serif;
-            font-size: 16pt;
-            line-height: 1.28;
+            font-family: 'Sarabun', 'THSarabunScaled', Tahoma, sans-serif;
+            font-size: 10.5pt;
+            line-height: 1.42;
         }
 
         .doc-meta-top {
             display: flex;
             justify-content: space-between;
             align-items: flex-start;
-            font-size: 13pt;
+            font-size: 8.8pt;
             color: #475569;
             margin-bottom: 4px;
             gap: 10px;
@@ -308,32 +309,32 @@ $baseQuery = 'es_id=' . $esId . '&room=' . rawurlencode($roomFilter);
 
         .official-school {
             margin: 0;
-            font-size: 23pt;
+            font-size: 15.5pt;
             font-weight: 700;
             color: <?= e($primary) ?>;
-            line-height: 1.16;
+            line-height: 1.25;
         }
 
         .official-subschool {
-            font-size: 13.5pt;
+            font-size: 9.2pt;
             color: #475569;
-            line-height: 1.2;
+            line-height: 1.3;
             margin-top: 1px;
         }
 
         .official-doc-title {
             margin: 4px 0 1px;
-            font-size: 19pt;
+            font-size: 13pt;
             font-weight: 700;
             color: #0F172A;
-            line-height: 1.2;
+            line-height: 1.3;
         }
 
         .official-project-line {
-            font-size: 16.5pt;
+            font-size: 11pt;
             font-weight: 700;
             color: #1E293B;
-            line-height: 1.2;
+            line-height: 1.3;
         }
 
         /* กรอบข้อมูลรายวิชาและสถิติหลัก */
@@ -341,12 +342,12 @@ $baseQuery = 'es_id=' . $esId . '&room=' . rawurlencode($roomFilter);
             width: 100%;
             border-collapse: collapse;
             margin-bottom: 10px;
-            font-size: 15pt;
+            font-size: 10pt;
         }
 
         .info-table td {
             border: 1px solid #94A3B8;
-            padding: 3.5px 8px;
+            padding: 4px 8px;
             vertical-align: middle;
         }
 
@@ -354,12 +355,11 @@ $baseQuery = 'es_id=' . $esId . '&room=' . rawurlencode($roomFilter);
             background: #F1F5F9;
             color: #334155;
             font-weight: 700;
-            width: 21%;
-            white-space: nowrap;
+            width: 22%;
         }
 
         .info-table .val {
-            width: 29%;
+            width: 28%;
             color: #0F172A;
             font-weight: 700;
         }
@@ -370,13 +370,13 @@ $baseQuery = 'es_id=' . $esId . '&room=' . rawurlencode($roomFilter);
             border-collapse: collapse;
             table-layout: fixed;
             margin-bottom: 11px;
-            font-size: 14pt;
+            font-size: 9.5pt;
         }
 
         .dist-table th,
         .dist-table td {
             border: 1px solid #94A3B8;
-            padding: 3px 6px;
+            padding: 4px 6px;
             text-align: center;
         }
 
@@ -384,7 +384,7 @@ $baseQuery = 'es_id=' . $esId . '&room=' . rawurlencode($roomFilter);
             background: #F1F5F9;
             color: #1E293B;
             font-weight: 700;
-            font-size: 13.5pt;
+            font-size: 9pt;
         }
 
         /* ตารางรายชื่อและผลคะแนนแบบทางการ */
@@ -392,7 +392,7 @@ $baseQuery = 'es_id=' . $esId . '&room=' . rawurlencode($roomFilter);
             width: 100%;
             border-collapse: collapse;
             table-layout: fixed;
-            font-size: 15pt;
+            font-size: 10pt;
             margin-bottom: 12px;
         }
 
@@ -411,7 +411,7 @@ $baseQuery = 'es_id=' . $esId . '&room=' . rawurlencode($roomFilter);
         .score-table th,
         .score-table td {
             border: 1px solid #334155;
-            padding: 3.5px 6px;
+            padding: 4px 6px;
             word-wrap: break-word;
             overflow-wrap: break-word;
             vertical-align: middle;
@@ -422,8 +422,8 @@ $baseQuery = 'es_id=' . $esId . '&room=' . rawurlencode($roomFilter);
             color: #0F2347;
             font-weight: 700;
             text-align: center;
-            font-size: 14.5pt;
-            line-height: 1.18;
+            font-size: 9.8pt;
+            line-height: 1.25;
         }
 
         .score-table tbody tr:nth-child(even) td {
@@ -457,10 +457,10 @@ $baseQuery = 'es_id=' . $esId . '&room=' . rawurlencode($roomFilter);
 
         .sig-box {
             text-align: center;
-            font-size: 15.5pt;
+            font-size: 10.5pt;
             color: #1E293B;
             padding-top: 14px;
-            line-height: 1.32;
+            line-height: 1.45;
         }
 
         .sig-director-wrap {
@@ -472,10 +472,10 @@ $baseQuery = 'es_id=' . $esId . '&room=' . rawurlencode($roomFilter);
         .sig-director-box {
             width: 64%;
             text-align: center;
-            font-size: 15.5pt;
+            font-size: 10.5pt;
             color: #1E293B;
             padding-top: 10px;
-            line-height: 1.32;
+            line-height: 1.45;
             border-top: 1px dashed #CBD5E1;
         }
 
@@ -484,7 +484,7 @@ $baseQuery = 'es_id=' . $esId . '&room=' . rawurlencode($roomFilter);
         }
 
         .sig-role {
-            font-size: 15pt;
+            font-size: 10pt;
             color: #334155;
         }
 
@@ -493,8 +493,8 @@ $baseQuery = 'es_id=' . $esId . '&room=' . rawurlencode($roomFilter);
             margin-top: auto;
             padding-top: 7px;
             border-top: 1px solid #CBD5E1;
-            font-size: 11.5pt;
-            line-height: 1.3;
+            font-size: 8pt;
+            line-height: 1.4;
             color: #475569;
             display: flex;
             justify-content: space-between;

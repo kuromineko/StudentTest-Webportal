@@ -267,6 +267,7 @@ $accent   = sanitize_hex_color($s['theme_accent'] ?? '#C9A227', '#C9A227');
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
+        <?php render_print_font_face(); ?>
         @page {
             size: A4 portrait;
             margin: 10mm 12mm;
@@ -359,14 +360,14 @@ $accent   = sanitize_hex_color($s['theme_accent'] ?? '#C9A227', '#C9A227');
 
         .sheet-stage {
             padding: 24px 14px 40px;
-            display: flex;
-            justify-content: center;
+            overflow-x: auto;
         }
 
-        /* กระดาษฟอร์มทางการขนาด A4 (210mm x 297mm) มาตรฐานฟอนต์ TH SarabunPSK */
+        /* กระดาษฟอร์มทางการขนาด A4 (210mm x 297mm) มาตรฐานฟอนต์ Sarabun */
         .a4-sheet {
             width: 210mm;
             min-height: 277mm;
+            margin: 0 auto;
             background: #FFFFFF;
             padding: 12mm 14mm 11mm;
             box-shadow: 0 12px 34px rgba(15, 23, 42, 0.22);
@@ -374,16 +375,16 @@ $accent   = sanitize_hex_color($s['theme_accent'] ?? '#C9A227', '#C9A227');
             display: flex;
             flex-direction: column;
             position: relative;
-            font-family: 'TH SarabunPSK', 'TH Sarabun New', 'Sarabun', Tahoma, sans-serif;
-            font-size: 16pt;
-            line-height: 1.28;
+            font-family: 'Sarabun', 'THSarabunScaled', Tahoma, sans-serif;
+            font-size: 10.8pt;
+            line-height: 1.42;
         }
 
         .doc-meta-top {
             display: flex;
             justify-content: space-between;
             align-items: flex-start;
-            font-size: 13pt;
+            font-size: 8.8pt;
             color: #475569;
             margin-bottom: 4px;
             gap: 10px;
@@ -440,25 +441,25 @@ $accent   = sanitize_hex_color($s['theme_accent'] ?? '#C9A227', '#C9A227');
 
         .official-school {
             margin: 0;
-            font-size: 23pt;
+            font-size: 15.5pt;
             font-weight: 700;
             color: <?= e($primary) ?>;
-            line-height: 1.18;
+            line-height: 1.25;
         }
 
         .official-doc-title {
             margin: 3px 0 1px;
-            font-size: 19pt;
+            font-size: 13pt;
             font-weight: 700;
             color: #0F172A;
-            line-height: 1.2;
+            line-height: 1.3;
         }
 
         .official-project-line {
-            font-size: 16.5pt;
+            font-size: 11pt;
             font-weight: 700;
             color: #1E293B;
-            line-height: 1.2;
+            line-height: 1.3;
         }
 
         /* กรอบข้อมูลผู้เข้าสอบ */
@@ -466,7 +467,7 @@ $accent   = sanitize_hex_color($s['theme_accent'] ?? '#C9A227', '#C9A227');
             width: 100%;
             border-collapse: collapse;
             margin-bottom: 11px;
-            font-size: 15.5pt;
+            font-size: 10.2pt;
         }
 
         .info-table td {
@@ -479,12 +480,11 @@ $accent   = sanitize_hex_color($s['theme_accent'] ?? '#C9A227', '#C9A227');
             background: #F1F5F9;
             color: #334155;
             font-weight: 700;
-            width: 17%;
-            white-space: nowrap;
+            width: 19%;
         }
 
         .info-table .val {
-            width: 33%;
+            width: 31%;
             color: #0F172A;
             font-weight: 700;
         }
@@ -494,7 +494,7 @@ $accent   = sanitize_hex_color($s['theme_accent'] ?? '#C9A227', '#C9A227');
             width: 100%;
             border-collapse: collapse;
             table-layout: fixed;
-            font-size: 15pt;
+            font-size: 10pt;
             margin-bottom: 11px;
         }
 
@@ -512,8 +512,8 @@ $accent   = sanitize_hex_color($s['theme_accent'] ?? '#C9A227', '#C9A227');
             color: #0F2347;
             font-weight: 700;
             text-align: center;
-            font-size: 14.5pt;
-            line-height: 1.2;
+            font-size: 9.8pt;
+            line-height: 1.25;
         }
 
         .score-table tbody tr:nth-child(even) td {
@@ -531,7 +531,7 @@ $accent   = sanitize_hex_color($s['theme_accent'] ?? '#C9A227', '#C9A227');
         .tr { text-align: right; }
 
         .official-note {
-            font-size: 14pt;
+            font-size: 9.5pt;
             color: #475569;
             margin: 0 0 12px;
             padding: 4px 10px;
@@ -551,10 +551,10 @@ $accent   = sanitize_hex_color($s['theme_accent'] ?? '#C9A227', '#C9A227');
 
         .sig-box {
             text-align: center;
-            font-size: 15.5pt;
+            font-size: 10.5pt;
             color: #1E293B;
             padding-top: 12px;
-            line-height: 1.32;
+            line-height: 1.45;
         }
 
         .sig-line {
@@ -568,7 +568,7 @@ $accent   = sanitize_hex_color($s['theme_accent'] ?? '#C9A227', '#C9A227');
         }
 
         .sig-role {
-            font-size: 15pt;
+            font-size: 10pt;
             color: #334155;
         }
 
@@ -587,13 +587,13 @@ $accent   = sanitize_hex_color($s['theme_accent'] ?? '#C9A227', '#C9A227');
         .verify-info-col {
             flex: 1;
             min-width: 0;
-            font-size: 11.5pt;
-            line-height: 1.32;
+            font-size: 8pt;
+            line-height: 1.4;
             color: #475569;
         }
 
         .verify-heading {
-            font-size: 12pt;
+            font-size: 8.5pt;
             font-weight: 700;
             color: <?= e($primary) ?>;
             display: inline-flex;
@@ -633,11 +633,11 @@ $accent   = sanitize_hex_color($s['theme_accent'] ?? '#C9A227', '#C9A227');
         }
 
         .verify-qr-caption {
-            font-size: 9.5pt;
+            font-size: 7.5pt;
             font-weight: 700;
             color: <?= e($primary) ?>;
             margin-top: 1px;
-            line-height: 1.1;
+            line-height: 1.15;
         }
 
         @media print {

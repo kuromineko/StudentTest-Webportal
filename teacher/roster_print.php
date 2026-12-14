@@ -72,6 +72,7 @@ $blankCols   = ($mode === 'score_10') ? 10 : (($mode === 'score_5') ? 5 : (($mod
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
+        <?php render_print_font_face(); ?>
         @page { size: A4 <?= $isLandscape ? 'landscape' : 'portrait' ?>; margin: 11mm 13mm; }
         * { box-sizing: border-box; }
         body {
@@ -95,17 +96,18 @@ $blankCols   = ($mode === 'score_10') ? 10 : (($mode === 'score_5') ? 5 : (($mod
             border: 1px solid rgba(255,255,255,0.28); background: rgba(255,255,255,0.12); color: #fff;
         }
         .tbtn-gold { background: <?= e($accent) ?>; color: #1A1200; border-color: <?= e($accent) ?>; }
-        .stage { padding: 22px 14px 44px; display: flex; justify-content: center; }
+        .stage { padding: 22px 14px 44px; overflow-x: auto; }
         .a4-sheet {
             width: <?= $isLandscape ? '297mm' : '210mm' ?>;
             min-height: <?= $isLandscape ? '200mm' : '277mm' ?>;
+            margin: 0 auto;
             background: #fff; padding: 11mm 13mm;
             box-shadow: 0 12px 34px rgba(15,23,42,0.22); border: 1px solid #CBD5E1;
             display: flex; flex-direction: column;
-            font-family: 'TH SarabunPSK', 'TH Sarabun New', 'Sarabun', Tahoma, sans-serif;
-            font-size: 15.5pt; line-height: 1.25;
+            font-family: 'Sarabun', 'THSarabunScaled', Tahoma, sans-serif;
+            font-size: 10.5pt; line-height: 1.4;
         }
-        .doc-meta-top { display: flex; justify-content: space-between; font-size: 13pt; color: #475569; margin-bottom: 4px; }
+        .doc-meta-top { display: flex; justify-content: space-between; font-size: 8.8pt; color: #475569; margin-bottom: 4px; }
         .official-header {
             text-align: center; padding-bottom: 8px; margin-bottom: 10px;
             border-bottom: 2.5px solid <?= e($primary) ?>; position: relative;
@@ -114,23 +116,23 @@ $blankCols   = ($mode === 'score_10') ? 10 : (($mode === 'score_5') ? 5 : (($mod
             content: ''; position: absolute; left: 0; right: 0; bottom: -5px; height: 1.5px; background: <?= e($accent) ?>;
         }
         .official-logo { width: 58px; height: 58px; object-fit: contain; display: block; margin: 0 auto 3px; }
-        .official-school { margin: 0; font-size: 22pt; font-weight: 700; color: <?= e($primary) ?>; line-height: 1.15; }
-        .official-doc-title { margin: 2px 0 1px; font-size: 18.5pt; font-weight: 700; color: #0F172A; }
-        .official-sub { font-size: 15.5pt; font-weight: 700; color: #1E293B; }
-        .info-table { width: 100%; border-collapse: collapse; margin-bottom: 9px; font-size: 14.5pt; }
-        .info-table td { border: 1px solid #94A3B8; padding: 3px 8px; }
+        .official-school { margin: 0; font-size: 15pt; font-weight: 700; color: <?= e($primary) ?>; line-height: 1.25; }
+        .official-doc-title { margin: 2px 0 1px; font-size: 12.5pt; font-weight: 700; color: #0F172A; }
+        .official-sub { font-size: 10.5pt; font-weight: 700; color: #1E293B; }
+        .info-table { width: 100%; border-collapse: collapse; margin-bottom: 9px; font-size: 9.8pt; }
+        .info-table td { border: 1px solid #94A3B8; padding: 3.5px 8px; }
         .info-table .lbl { background: #F1F5F9; font-weight: 700; width: 17%; color: #334155; }
         .info-table .val { width: 33%; font-weight: 700; color: #0F172A; }
-        .roster-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14.5pt; margin-bottom: 12px; }
+        .roster-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 9.8pt; margin-bottom: 12px; }
         .roster-table thead { display: table-header-group; }
         .roster-table tr { page-break-inside: avoid; }
-        .roster-table th, .roster-table td { border: 1px solid #334155; padding: 3.5px 5px; vertical-align: middle; word-wrap: break-word; }
-        .roster-table thead th { background: #E8EEF7; color: #0F2347; text-align: center; font-weight: 700; line-height: 1.15; }
+        .roster-table th, .roster-table td { border: 1px solid #334155; padding: 4px 5px; vertical-align: middle; word-wrap: break-word; }
+        .roster-table thead th { background: #E8EEF7; color: #0F2347; text-align: center; font-weight: 700; line-height: 1.22; }
         .roster-table tbody tr:nth-child(even) td { background: #FAFBFD; }
         .tc { text-align: center; }
         .sig-row { display: flex; justify-content: flex-end; margin-top: 16px; page-break-inside: avoid; }
-        .sig-box { width: 46%; text-align: center; font-size: 15pt; line-height: 1.32; }
-        .audit-foot { margin-top: auto; padding-top: 7px; border-top: 1px solid #CBD5E1; font-size: 11.5pt; color: #475569; display: flex; justify-content: space-between; }
+        .sig-box { width: 46%; text-align: center; font-size: 10pt; line-height: 1.45; }
+        .audit-foot { margin-top: auto; padding-top: 7px; border-top: 1px solid #CBD5E1; font-size: 8pt; color: #475569; display: flex; justify-content: space-between; }
         @media print {
             body { background: #fff !important; }
             .no-print { display: none !important; }

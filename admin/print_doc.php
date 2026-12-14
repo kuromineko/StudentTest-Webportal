@@ -53,6 +53,7 @@ elseif ($type === 'room_door_sign') $pageTitle = 'ป้ายติดหน้
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
+        <?php render_print_font_face(); ?>
         @page { size: A4 <?= $isLandscape ? 'landscape' : 'portrait' ?>; margin: 11mm 13mm; }
         * { box-sizing: border-box; }
         body {
@@ -71,17 +72,18 @@ elseif ($type === 'room_door_sign') $pageTitle = 'ป้ายติดหน้
             border: 1px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.12); color: #fff;
         }
         .tbtn-gold { background: <?= e($accent) ?>; color: #1A1200; border-color: <?= e($accent) ?>; }
-        .stage { padding: 24px 14px 44px; display: flex; justify-content: center; }
+        .stage { padding: 24px 14px 44px; overflow-x: auto; }
         .a4-sheet {
             width: <?= $isLandscape ? '297mm' : '210mm' ?>;
             min-height: <?= $isLandscape ? '200mm' : '277mm' ?>;
+            margin: 0 auto;
             background: #fff; padding: 11mm 13mm;
             box-shadow: 0 12px 34px rgba(15,23,42,0.22); border: 1px solid #CBD5E1;
             display: flex; flex-direction: column;
-            font-family: 'TH SarabunPSK', 'TH Sarabun New', 'Sarabun', Tahoma, sans-serif;
-            font-size: 15.5pt; line-height: 1.26;
+            font-family: 'Sarabun', 'THSarabunScaled', Tahoma, sans-serif;
+            font-size: 10.5pt; line-height: 1.4;
         }
-        .doc-meta-top { display: flex; justify-content: space-between; font-size: 13pt; color: #475569; margin-bottom: 4px; }
+        .doc-meta-top { display: flex; justify-content: space-between; font-size: 8.8pt; color: #475569; margin-bottom: 4px; }
         .official-header {
             text-align: center; padding-bottom: 9px; margin-bottom: 12px;
             border-bottom: 2.5px solid <?= e($primary) ?>; position: relative;
@@ -90,29 +92,29 @@ elseif ($type === 'room_door_sign') $pageTitle = 'ป้ายติดหน้
             content: ''; position: absolute; left: 0; right: 0; bottom: -5px; height: 1.5px; background: <?= e($accent) ?>;
         }
         .official-logo { width: 62px; height: 62px; object-fit: contain; display: block; margin: 0 auto 4px; }
-        .official-school { margin: 0; font-size: 23pt; font-weight: 700; color: <?= e($primary) ?>; line-height: 1.15; }
-        .official-doc-title { margin: 3px 0 1px; font-size: 18.5pt; font-weight: 700; color: #0F172A; }
-        .official-sub { font-size: 16pt; font-weight: 700; color: #1E293B; }
-        .info-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 15pt; }
-        .info-table td { border: 1px solid #94A3B8; padding: 3.5px 8px; }
+        .official-school { margin: 0; font-size: 15.5pt; font-weight: 700; color: <?= e($primary) ?>; line-height: 1.25; }
+        .official-doc-title { margin: 3px 0 1px; font-size: 12.5pt; font-weight: 700; color: #0F172A; }
+        .official-sub { font-size: 10.8pt; font-weight: 700; color: #1E293B; }
+        .info-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 10pt; }
+        .info-table td { border: 1px solid #94A3B8; padding: 4px 8px; }
         .info-table .lbl { background: #F1F5F9; font-weight: 700; width: 20%; color: #334155; }
         .info-table .val { width: 30%; font-weight: 700; color: #0F172A; }
-        .doc-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14.5pt; margin-bottom: 12px; }
+        .doc-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 9.8pt; margin-bottom: 12px; }
         .doc-table thead { display: table-header-group; }
         .doc-table tr { page-break-inside: avoid; }
-        .doc-table th, .doc-table td { border: 1px solid #334155; padding: 3.5px 5px; vertical-align: middle; word-wrap: break-word; }
-        .doc-table thead th { background: #E8EEF7; color: #0F2347; text-align: center; font-weight: 700; line-height: 1.15; }
+        .doc-table th, .doc-table td { border: 1px solid #334155; padding: 4px 5px; vertical-align: middle; word-wrap: break-word; }
+        .doc-table thead th { background: #E8EEF7; color: #0F2347; text-align: center; font-weight: 700; line-height: 1.25; }
         .doc-table tbody tr:nth-child(even) td { background: #FAFBFD; }
         .doc-table tfoot td { background: #EEF2F7; font-weight: 700; border-top: 2px solid #1E293B; }
         .tc { text-align: center; }
         .tr { text-align: right; }
-        .sig-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 18px; page-break-inside: avoid; text-align: center; font-size: 15pt; line-height: 1.32; }
-        .audit-foot { margin-top: auto; padding-top: 7px; border-top: 1px solid #CBD5E1; font-size: 11.5pt; color: #475569; display: flex; justify-content: space-between; }
+        .sig-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 18px; page-break-inside: avoid; text-align: center; font-size: 10pt; line-height: 1.45; }
+        .audit-foot { margin-top: auto; padding-top: 7px; border-top: 1px solid #CBD5E1; font-size: 8pt; color: #475569; display: flex; justify-content: space-between; }
         .door-banner {
             border: 3px solid <?= e($primary) ?>; border-radius: 10px; padding: 16px 20px; text-align: center;
             margin: 10px 0 16px; background: #F8FAFC;
         }
-        .door-room-big { font-size: 40pt; font-weight: 700; color: <?= e($primary) ?>; line-height: 1.1; margin: 4px 0; }
+        .door-room-big { font-size: 28pt; font-weight: 700; color: <?= e($primary) ?>; line-height: 1.15; margin: 4px 0; }
         @media print {
             body { background: #fff !important; }
             .no-print { display: none !important; }
@@ -530,19 +532,19 @@ elseif ($type === 'room_door_sign') $pageTitle = 'ป้ายติดหน้
             $doorSched = $scStmt->fetchAll();
         ?>
             <div class="door-banner">
-                <div style="font-size:18pt; font-weight:700; color:#475569;">สถานที่สอบประจำห้อง</div>
+                <div style="font-size:12.5pt; font-weight:700; color:#475569;">สถานที่สอบประจำห้อง</div>
                 <div class="door-room-big"><?= e($roomLabel) ?></div>
-                <div style="font-size:21pt; font-weight:700; color:#0F172A; margin-top:4px;">
+                <div style="font-size:14.5pt; font-weight:700; color:#0F172A; margin-top:4px;">
                     ระดับชั้น <?= $level !== '' ? e($level) : 'ทุกระดับชั้น' ?><?= $room !== '' ? (' ห้อง ' . e($room)) : '' ?>
                 </div>
-                <div style="font-size:17.5pt; margin-top:6px; color:#334155;">
+                <div style="font-size:12pt; margin-top:6px; color:#334155;">
                     จำนวนผู้มีสิทธิ์สอบ <strong><?= count($roomStudents) ?> คน</strong>
                     · รหัสนักเรียนตั้งแต่ <strong><?= e($firstId) ?></strong> ถึง <strong><?= e($lastId) ?></strong>
                 </div>
             </div>
 
             <?php if (!empty($doorSched)): ?>
-                <h3 style="margin:6px 0 8px; font-size:17pt; color:<?= e($primary) ?>;">กำหนดการสอบประจำห้องสอบนี้</h3>
+                <h3 style="margin:6px 0 8px; font-size:11.5pt; color:<?= e($primary) ?>;">กำหนดการสอบประจำห้องสอบนี้</h3>
                 <table class="doc-table">
                     <thead>
                         <tr>
@@ -565,7 +567,7 @@ elseif ($type === 'room_door_sign') $pageTitle = 'ป้ายติดหน้
                 </table>
             <?php endif; ?>
 
-            <div style="border:1.5px dashed <?= e($primary) ?>; border-radius:8px; padding:12px 16px; margin-top:10px; font-size:15.5pt; background:#FFFDF5;">
+            <div style="border:1.5px dashed <?= e($primary) ?>; border-radius:8px; padding:12px 16px; margin-top:10px; font-size:10.5pt; background:#FFFDF5;">
                 <strong style="color:<?= e($primary) ?>;">ระเบียบการเข้าห้องสอบ:</strong>
                 1) ห้ามนำโทรศัพท์มือถือ นาฬิกาอัจฉริยะ หรือเอกสารใดๆ เข้าห้องสอบ &nbsp;
                 2) เตรียมดินสอดำ 2B ยางลบ และปากกาให้พร้อม &nbsp;

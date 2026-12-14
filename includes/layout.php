@@ -44,6 +44,28 @@ function render_head(string $pageTitle, string $assetPrefix = ''): void
     <?php
 }
 
+/**
+ * Shared @font-face fallback for A4 official printouts:
+ * Scales local TH SarabunPSK / TH Sarabun New (145%) so offline Windows prints match Google Fonts Sarabun 1:1.
+ */
+function render_print_font_face(): void
+{
+    echo "@font-face {\n"
+        . "    font-family: 'THSarabunScaled';\n"
+        . "    src: local('TH SarabunPSK'), local('TH Sarabun New');\n"
+        . "    font-weight: 400;\n"
+        . "    font-style: normal;\n"
+        . "    size-adjust: 145%;\n"
+        . "}\n"
+        . "@font-face {\n"
+        . "    font-family: 'THSarabunScaled';\n"
+        . "    src: local('TH SarabunPSK Bold'), local('TH Sarabun New Bold'), local('TH SarabunPSK');\n"
+        . "    font-weight: 700;\n"
+        . "    font-style: normal;\n"
+        . "    size-adjust: 145%;\n"
+        . "}\n";
+}
+
 function render_school_logo(array $s, string $assetPrefix = '', string $sizeClass = 'logo-md'): string
 {
     $logo = trim((string)($s['school_logo'] ?? ''));

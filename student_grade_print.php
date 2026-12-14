@@ -123,6 +123,7 @@ $docTitle      = 'ใบรายงานผลการเรียนแล�
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
+        <?php render_print_font_face(); ?>
         @page { size: A4 portrait; margin: 12mm 14mm; }
         * { box-sizing: border-box; }
         body {
@@ -141,16 +142,16 @@ $docTitle      = 'ใบรายงานผลการเรียนแล�
             border: 1px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.12); color: #fff;
         }
         .tbtn-gold { background: <?= e($accent) ?>; color: #1A1200; border-color: <?= e($accent) ?>; }
-        .stage { padding: 20px 14px 40px; display: flex; justify-content: center; }
+        .stage { padding: 20px 14px 40px; overflow-x: auto; }
         .a4-sheet {
-            width: 210mm; min-height: 280mm; background: #fff; padding: 13mm 15mm;
+            width: 210mm; min-height: 280mm; margin: 0 auto; background: #fff; padding: 13mm 15mm;
             box-shadow: 0 12px 34px rgba(15,23,42,0.22); border: 1px solid #CBD5E1;
             display: flex; flex-direction: column;
-            font-family: 'TH SarabunPSK', 'TH Sarabun New', 'Sarabun', Tahoma, sans-serif;
-            font-size: 15.5pt; line-height: 1.25;
+            font-family: 'Sarabun', 'THSarabunScaled', Tahoma, sans-serif;
+            font-size: 10.5pt; line-height: 1.4;
         }
         .meta-top {
-            display: flex; justify-content: flex-end; font-size: 13pt; color: #475569; margin-bottom: 4px;
+            display: flex; justify-content: flex-end; font-size: 8.8pt; color: #475569; margin-bottom: 4px;
         }
         .official-header {
             text-align: center; padding-bottom: 8px; margin-bottom: 12px;
@@ -160,14 +161,14 @@ $docTitle      = 'ใบรายงานผลการเรียนแล�
             content: ''; position: absolute; left: 0; right: 0; bottom: -5px; height: 1.5px; background: <?= e($accent) ?>;
         }
         .official-logo { width: 58px; height: 58px; object-fit: contain; display: block; margin: 0 auto 4px; }
-        .official-school { margin: 0; font-size: 22pt; font-weight: 700; color: <?= e($primary) ?>; line-height: 1.12; }
-        .official-title { font-size: 18pt; font-weight: 700; color: #0F172A; margin-top: 4px; }
-        .official-term { font-size: 15.5pt; font-weight: 600; color: #334155; }
-        .info-table { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 15pt; }
+        .official-school { margin: 0; font-size: 15pt; font-weight: 700; color: <?= e($primary) ?>; line-height: 1.25; }
+        .official-title { font-size: 12.5pt; font-weight: 700; color: #0F172A; margin-top: 4px; }
+        .official-term { font-size: 10.5pt; font-weight: 600; color: #334155; }
+        .info-table { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 10pt; }
         .info-table td { border: 1px solid #94A3B8; padding: 4px 9px; }
         .info-table .lbl { background: #F1F5F9; font-weight: 700; color: #1E293B; width: 18%; }
-        .sec-head { font-size: 16pt; font-weight: 700; color: <?= e($primary) ?>; margin: 10px 0 5px; }
-        .doc-table { width: 100%; border-collapse: collapse; font-size: 14.5pt; margin-bottom: 12px; }
+        .sec-head { font-size: 11pt; font-weight: 700; color: <?= e($primary) ?>; margin: 10px 0 5px; }
+        .doc-table { width: 100%; border-collapse: collapse; font-size: 9.8pt; margin-bottom: 12px; }
         .doc-table th, .doc-table td { border: 1px solid #334155; padding: 4px 6px; vertical-align: middle; }
         .doc-table thead th { background: #E8EEF7; color: #0F2347; font-weight: 700; text-align: center; }
         .doc-table tfoot td { background: #F8FAFC; font-weight: 700; }
@@ -176,11 +177,11 @@ $docTitle      = 'ใบรายงานผลการเรียนแล�
         .ok-txt { color: #15803D; font-weight: 700; }
         .note-box {
             border: 1px solid #CBD5E1; background: #F8FAFC; padding: 7px 10px;
-            font-size: 13.5pt; color: #334155; border-radius: 4px; margin-bottom: 14px;
+            font-size: 9.2pt; color: #334155; border-radius: 4px; margin-bottom: 14px;
         }
         .sig-grid {
             display: grid; grid-template-columns: 1fr 1fr; gap: 30px;
-            margin-top: auto; padding-top: 20px; text-align: center; font-size: 15pt; line-height: 1.3;
+            margin-top: auto; padding-top: 20px; text-align: center; font-size: 10pt; line-height: 1.45;
         }
         .sig-line { margin-top: 26px; }
         @media print {
@@ -261,7 +262,7 @@ $docTitle      = 'ใบรายงานผลการเรียนแล�
                             <td>
                                 <?= e($g['subject_name']) ?>
                                 <?php if (!empty($g['teacher_name'])): ?>
-                                    <div style="font-size:12.5pt; color:#475569;">ผู้สอน: <?= e($g['teacher_name']) ?></div>
+                                    <div style="font-size:8.8pt; color:#475569;">ผู้สอน: <?= e($g['teacher_name']) ?></div>
                                 <?php endif; ?>
                             </td>
                             <td class="tc"><?= rtrim(rtrim(number_format((float)$g['credits'], 1), '0'), '.') ?></td>

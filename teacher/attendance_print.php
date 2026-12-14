@@ -65,30 +65,31 @@ $printedAt   = date('Y-m-d H:i:s');
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
+        <?php render_print_font_face(); ?>
         @page { size: A4 portrait; margin: 12mm 14mm; }
         * { box-sizing: border-box; }
         body { margin: 0; background: #DCE3EC; color: #111827; font-family: 'Sarabun', Tahoma, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .print-toolbar { position: sticky; top: 0; z-index: 100; background: #103A2A; color: #fff; border-bottom: 3px solid <?= e($accent) ?>; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
         .tbtn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 6px; font-family: inherit; font-size: 13px; font-weight: 700; text-decoration: none; cursor: pointer; border: 1px solid rgba(255,255,255,0.28); background: rgba(255,255,255,0.12); color: #fff; }
         .tbtn-gold { background: <?= e($accent) ?>; color: #1A1200; border-color: <?= e($accent) ?>; }
-        .stage { padding: 22px 14px 44px; display: flex; justify-content: center; }
-        .a4-sheet { width: 210mm; min-height: 277mm; background: #fff; padding: 12mm 14mm; box-shadow: 0 12px 34px rgba(15,23,42,0.22); border: 1px solid #CBD5E1; display: flex; flex-direction: column; font-family: 'TH SarabunPSK', 'TH Sarabun New', 'Sarabun', Tahoma, sans-serif; font-size: 15.5pt; line-height: 1.26; }
-        .doc-meta-top { display: flex; justify-content: space-between; font-size: 13pt; color: #475569; margin-bottom: 4px; }
+        .stage { padding: 22px 14px 44px; overflow-x: auto; }
+        .a4-sheet { width: 210mm; min-height: 277mm; margin: 0 auto; background: #fff; padding: 12mm 14mm; box-shadow: 0 12px 34px rgba(15,23,42,0.22); border: 1px solid #CBD5E1; display: flex; flex-direction: column; font-family: 'Sarabun', 'THSarabunScaled', Tahoma, sans-serif; font-size: 10.5pt; line-height: 1.4; }
+        .doc-meta-top { display: flex; justify-content: space-between; font-size: 8.8pt; color: #475569; margin-bottom: 4px; }
         .official-header { text-align: center; padding-bottom: 9px; margin-bottom: 12px; border-bottom: 2.5px solid <?= e($primary) ?>; position: relative; }
         .official-header::after { content: ''; position: absolute; left: 0; right: 0; bottom: -5px; height: 1.5px; background: <?= e($accent) ?>; }
         .official-logo { width: 60px; height: 60px; object-fit: contain; display: block; margin: 0 auto 4px; }
-        .official-school { margin: 0; font-size: 22pt; font-weight: 700; color: <?= e($primary) ?>; line-height: 1.15; }
-        .official-doc-title { margin: 3px 0 1px; font-size: 18.5pt; font-weight: 700; color: #0F172A; }
-        .official-sub { font-size: 16pt; font-weight: 700; color: #1E293B; }
-        .att-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14.5pt; margin-bottom: 14px; }
+        .official-school { margin: 0; font-size: 15pt; font-weight: 700; color: <?= e($primary) ?>; line-height: 1.25; }
+        .official-doc-title { margin: 3px 0 1px; font-size: 12.5pt; font-weight: 700; color: #0F172A; }
+        .official-sub { font-size: 10.8pt; font-weight: 700; color: #1E293B; }
+        .att-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 9.8pt; margin-bottom: 14px; }
         .att-table thead { display: table-header-group; }
         .att-table tr { page-break-inside: avoid; }
-        .att-table th, .att-table td { border: 1px solid #334155; padding: 3.5px 5px; vertical-align: middle; word-wrap: break-word; }
+        .att-table th, .att-table td { border: 1px solid #334155; padding: 4px 5px; vertical-align: middle; word-wrap: break-word; }
         .att-table thead th { background: #E8EEF7; color: #0F2347; text-align: center; font-weight: 700; }
         .att-table tbody tr:nth-child(even) td { background: #FAFBFD; }
         .tc { text-align: center; }
-        .sig-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 18px; page-break-inside: avoid; text-align: center; font-size: 15pt; line-height: 1.32; }
-        .audit-foot { margin-top: auto; padding-top: 7px; border-top: 1px solid #CBD5E1; font-size: 11.5pt; color: #475569; display: flex; justify-content: space-between; }
+        .sig-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 18px; page-break-inside: avoid; text-align: center; font-size: 10pt; line-height: 1.45; }
+        .audit-foot { margin-top: auto; padding-top: 7px; border-top: 1px solid #CBD5E1; font-size: 8pt; color: #475569; display: flex; justify-content: space-between; }
         @media print {
             body { background: #fff !important; }
             .no-print { display: none !important; }
