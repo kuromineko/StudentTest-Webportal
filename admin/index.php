@@ -13,6 +13,7 @@ $gradeTotal         = (int)$pdo->query('SELECT COUNT(*) FROM grade_structures')-
 $gradePending       = (int)$pdo->query('SELECT COUNT(*) FROM grade_structures WHERE is_published = 0')->fetchColumn();
 $examPendingReview  = (int)$pdo->query("SELECT COUNT(*) FROM exam_subjects es INNER JOIN exam_projects ep ON ep.id = es.portal_project_id WHERE es.submission_status = 'submitted' AND COALESCE(ep.project_scope, 'central') = 'central'")->fetchColumn();
 $annActive          = (int)$pdo->query('SELECT COUNT(*) FROM announcements WHERE is_active = 1')->fetchColumn();
+$homeroomTotal      = (int)$pdo->query('SELECT COUNT(*) FROM homeroom_advisors')->fetchColumn();
 
 $recentLogs = $pdo->query('SELECT * FROM import_logs ORDER BY id DESC LIMIT 8')->fetchAll();
 
@@ -59,6 +60,7 @@ render_admin_layout_start('ภาพรวมระบบ (Dashboard)', 'dashboa
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <a href="master_data.php" class="btn btn-primary btn-sm"><?= svg_icon('users', 14) ?> กลุ่มสาระ/วิชา/ครู/นร.</a>
             <a href="course_registration.php" class="btn btn-success btn-sm"><?= svg_icon('clipboard', 14) ?> ลงทะเบียนเรียน</a>
+            <a href="homeroom.php" class="btn btn-secondary btn-sm"><?= svg_icon('users', 14) ?> ครูที่ปรึกษา<?= $homeroomTotal > 0 ? ' (' . $homeroomTotal . ')' : '' ?></a>
             <a href="announcements.php" class="btn btn-secondary btn-sm"><?= svg_icon('megaphone', 14) ?> ประกาศข่าว</a>
         </div>
     </div>
@@ -82,11 +84,11 @@ render_admin_layout_start('ภาพรวมระบบ (Dashboard)', 'dashboa
     </div>
     <div class="step-card">
         <div class="step-num">4</div>
-        <h3>ตัดเกรด ปพ.5 &amp; พิมพ์รายงาน</h3>
-        <p style="margin-bottom:14px;">ตรวจสอบ/อนุมัติเกรด ปพ.5 (รอตรวจสอบ <?= number_format($gradePending) ?> จาก <?= number_format($gradeTotal) ?> วิชา) และศูนย์พิมพ์เอกสาร A4</p>
+        <h3>ตัดเกรด ปพ.5 / ปพ.6 &amp; รายงาน</h3>
+        <p style="margin-bottom:14px;">ตรวจสอบ/อนุมัติเกรด ปพ.5 (รอตรวจสอบ <?= number_format($gradePending) ?> จาก <?= number_format($gradeTotal) ?> วิชา) และพิมพ์ใบ ปพ.6 / เอกสาร A4</p>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <a href="grade_approval.php" class="btn btn-primary btn-sm"><?= svg_icon('grade', 14) ?> อนุมัติเกรด</a>
-            <a href="reports.php" class="btn btn-secondary btn-sm"><?= svg_icon('print', 14) ?> พิมพ์รายงาน A4</a>
+            <a href="reports.php" class="btn btn-secondary btn-sm"><?= svg_icon('print', 14) ?> พิมพ์ ปพ.6 / รายงาน A4</a>
         </div>
     </div>
 </div>

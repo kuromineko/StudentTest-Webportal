@@ -870,3 +870,312 @@ function sync_grade_items_to_records(int $structureId, ?string $onlySlot = null)
     return ['synced_slots' => $syncedSlots, 'students_updated' => $updatedCnt];
 }
 
+/**
+ * Fetch homeroom advisor assignments for a teacher (ordered latest semester/year first)
+ */
+function get_teacher_homeroom_classes(string $teacherCode): array
+{
+    $stmt = db()->prepare("
+        SELECT ha.*,
+               (SELECT COUNT(*) FROM students st
+                WHERE st.level = ha.class_level
+                  AND (ha.room = '' OR st.room = ha.room)) AS student_count
+        FROM homeroom_advisors ha
+        WHERE LOWER(ha.teacher_code) = LOWER(:tc)
+        ORDER BY ha.academic_year DESC, ha.semester DESC, ha.class_level ASC, CAST(ha.room AS INTEGER), ha.room ASC
+    ");
+    $stmt->execute([':tc' => $teacherCode]);
+    return $stmt->fetchAll();
+}
+
+function is_teacher_homeroom_for(string $teacherCode, string $level, string $room = ''): bool
+{
+    $stmt = db()->prepare("
+        SELECT COUNT(*) FROM homeroom_advisors
+        WHERE LOWER(teacher_code) = LOWER(:tc)
+          AND class_level = :lv
+          AND (room = '' OR :rm = '' OR room = :rm2)
+    ");
+    $stmt->execute([':tc' => $teacherCode, ':lv' => $level, ':rm' => $room, ':rm2' => $room]);
+    return ((int)$stmt->fetchColumn()) > 0;
+}
+
+/**
+ * Build comprehensive Homeroom Advisor & ปพ.6 analytics for a room/semester:
+ * - Student roster with per-subject grades (0 / ร / มส. flags), attendance % (<80% risk flags),
+ *   semester GPA, cumulative GPAX, missing formative items, and ปพ.6 assessments.
+ */
+function get_homeroom_analytics(string $level, string $room, string $semester, string $academicYear, ?string $onlyStudentId = null): array
+{
+    $pdo = db();
+
+    $stuSql = "SELECT student_id, student_name, level, room FROM students WHERE level = :lv";
+    $stuParams = [':lv' => $level];
+    if ($room !== '') {
+        $stuSql .= ' AND room = :rm';
+        $stuParams[':rm'] = $room;
+    }
+    if ($onlyStudentId !== null && $onlyStudentId !== '') {
+        $stuSql .= ' AND student_id = :sid';
+        $stuParams[':sid'] = $onlyStudentId;
+    }
+    $stuSql .= ' ORDER BY CAST(room AS INTEGER), room, student_id ASC';
+    $stStmt = $pdo->prepare($stuSql);
+    $stStmt->execute($stuParams);
+    $students = $stStmt->fetchAll();
+
+    $advisorStmt = $pdo->prepare('
+        SELECT teacher_code, teacher_name, advisor_role
+        FROM homeroom_advisors
+        WHERE semester = :s AND academic_year = :y AND class_level = :lv AND (room = :rm OR room = \'\')
+        ORDER BY CASE WHEN advisor_role LIKE \'%หลัก%\' THEN 1 ELSE 2 END, id ASC
+    ');
+    $advisorStmt->execute([':s' => $semester, ':y' => $academicYear, ':lv' => $level, ':rm' => $room]);
+    $advisors = $advisorStmt->fetchAll();
+
+    if (empty($students)) {
+        return [
+            'students'         => [],
+            'advisors'         => $advisors,
+            'alerts'           => [],
+            'total_students'   => 0,
+            'fail_stu_count'   => 0,
+            'fail_subj_count'  => 0,
+            'att_risk_count'   => 0,
+            'room_avg_gpa'     => null,
+        ];
+    }
+
+    $stuIds = array_map(fn($r) => (string)$r['student_id'], $students);
+    $ph     = implode(',', array_fill(0, count($stuIds), '?'));
+
+    // 1. Registered courses map (for group_name & subject_type ordering on ปพ.6)
+    $regMeta = [];
+    $rmStmt  = $pdo->prepare("
+        SELECT cr.subject_code, cr.subject_type, cr.credits,
+               COALESCE(NULLIF(cr.group_name, ''), sg.group_name, 'ไม่ระบุกลุ่มสาระ') AS group_name,
+               COALESCE(sg.sort_order, 99) AS g_sort
+        FROM course_registrations cr
+        LEFT JOIN subject_groups sg ON sg.id = cr.group_id
+        WHERE cr.semester = :s AND cr.academic_year = :y AND cr.class_level = :lv
+          AND (cr.room = '' OR cr.room = :rm)
+    ");
+    $rmStmt->execute([':s' => $semester, ':y' => $academicYear, ':lv' => $level, ':rm' => $room]);
+    foreach ($rmStmt->fetchAll() as $rmr) {
+        $regMeta[(string)$rmr['subject_code']] = $rmr;
+    }
+
+    // Fallback subject metadata from subjects table
+    $subMeta = [];
+    foreach ($pdo->query("SELECT s.subject_code, s.subject_type, COALESCE(sg.group_name, 'ไม่ระบุกลุ่มสาระ') AS group_name, COALESCE(sg.sort_order, 99) AS g_sort FROM subjects s LEFT JOIN subject_groups sg ON sg.id = s.group_id")->fetchAll() as $smr) {
+        $subMeta[(string)$smr['subject_code']] = $smr;
+    }
+
+    // 2. Semester grades for these students (includes both draft & approved so homeroom teacher gets early warning BEFORE final approval!)
+    $gStmt = $pdo->prepare("
+        SELECT gr.student_id, gr.s_collect1, gr.s_midterm, gr.s_collect2, gr.s_final,
+               gr.total_score, gr.grade_code, gr.special_status, gr.note,
+               gs.id AS structure_id, gs.subject_code, gs.subject_name, gs.credits,
+               gs.teacher_name, gs.is_published
+        FROM grade_records gr
+        INNER JOIN grade_structures gs ON gs.id = gr.structure_id
+        WHERE gr.student_id IN ({$ph})
+          AND gs.semester = ? AND gs.academic_year = ?
+        ORDER BY gs.subject_code ASC
+    ");
+    $gStmt->execute(array_merge($stuIds, [$semester, $academicYear]));
+    $gradesByStu = [];
+    foreach ($gStmt->fetchAll() as $gr) {
+        $sc = (string)$gr['subject_code'];
+        $m  = $regMeta[$sc] ?? ($subMeta[$sc] ?? ['subject_type' => 'พื้นฐาน', 'group_name' => 'ไม่ระบุกลุ่มสาระ', 'g_sort' => 99]);
+        $gr['subject_type'] = (string)($m['subject_type'] ?? 'พื้นฐาน');
+        $gr['group_name']   = (string)($m['group_name'] ?? 'ไม่ระบุกลุ่มสาระ');
+        $gr['g_sort']       = (int)($m['g_sort'] ?? 99);
+        $gradesByStu[(string)$gr['student_id']][] = $gr;
+    }
+
+    // 3. Cumulative GPAX across ALL semesters for each student
+    $gpaxStmt = $pdo->prepare("
+        SELECT gr.student_id, gs.credits, gr.grade_code
+        FROM grade_records gr
+        INNER JOIN grade_structures gs ON gs.id = gr.structure_id
+        WHERE gr.student_id IN ({$ph})
+    ");
+    $gpaxStmt->execute($stuIds);
+    $gpaxAcc = [];
+    foreach ($gpaxStmt->fetchAll() as $gx) {
+        $sid = (string)$gx['student_id'];
+        $gc  = trim((string)$gx['grade_code']);
+        $cr  = max(0.0, (float)$gx['credits']);
+        if (is_numeric($gc) && $cr > 0) {
+            $gpaxAcc[$sid]['cr']  = ($gpaxAcc[$sid]['cr'] ?? 0.0) + $cr;
+            $gpaxAcc[$sid]['sum'] = ($gpaxAcc[$sid]['sum'] ?? 0.0) + ((float)$gc * $cr);
+        }
+    }
+
+    // 4. Attendance summary per student & per subject
+    $attStmt = $pdo->prepare("
+        SELECT ar.student_id, ar.subject_code,
+               COALESCE(sb.subject_name, ar.subject_code) AS subject_name,
+               COUNT(*) AS total_periods,
+               SUM(CASE WHEN ar.status = 'present' THEN 1 ELSE 0 END) AS cnt_present,
+               SUM(CASE WHEN ar.status = 'late' THEN 1 ELSE 0 END) AS cnt_late,
+               SUM(CASE WHEN ar.status = 'leave' THEN 1 ELSE 0 END) AS cnt_leave,
+               SUM(CASE WHEN ar.status = 'absent' THEN 1 ELSE 0 END) AS cnt_absent
+        FROM attendance_records ar
+        LEFT JOIN subjects sb ON sb.subject_code = ar.subject_code
+        WHERE ar.student_id IN ({$ph})
+        GROUP BY ar.student_id, ar.subject_code
+        ORDER BY ar.subject_code ASC
+    ");
+    $attStmt->execute($stuIds);
+    $attByStu = [];
+    foreach ($attStmt->fetchAll() as $ar) {
+        $tot = (int)$ar['total_periods'];
+        $ok  = (int)$ar['cnt_present'] + (int)$ar['cnt_late'];
+        $pct = $tot > 0 ? round(($ok / $tot) * 100, 1) : 100.0;
+        $ar['pct']     = $pct;
+        $ar['is_risk'] = ($tot > 0 && $pct < 80.0);
+        $attByStu[(string)$ar['student_id']][(string)$ar['subject_code']] = $ar;
+    }
+
+    // 5. ปพ.6 assessments saved by homeroom advisor
+    $pp6Stmt = $pdo->prepare("
+        SELECT * FROM student_pp6_assessments
+        WHERE student_id IN ({$ph}) AND semester = ? AND academic_year = ?
+    ");
+    $pp6Stmt->execute(array_merge($stuIds, [$semester, $academicYear]));
+    $pp6ByStu = [];
+    foreach ($pp6Stmt->fetchAll() as $pr) {
+        $pp6ByStu[(string)$pr['student_id']] = $pr;
+    }
+
+    // Assemble rich per-student rows + alerts
+    $enrichedStudents = [];
+    $alerts           = [];
+    $failStuCount     = 0;
+    $failSubjCount    = 0;
+    $attRiskStuCount  = 0;
+    $gpaValues        = [];
+
+    foreach ($students as $st) {
+        $sid    = (string)$st['student_id'];
+        $gList  = $gradesByStu[$sid] ?? [];
+        usort($gList, function ($a, $b) {
+            if ($a['g_sort'] !== $b['g_sort']) return $a['g_sort'] <=> $b['g_sort'];
+            return strcmp((string)$a['subject_code'], (string)$b['subject_code']);
+        });
+        $aMap   = $attByStu[$sid] ?? [];
+
+        $regCredits   = 0.0;
+        $earnedCredit = 0.0;
+        $gpaCredits   = 0.0;
+        $gpaSum       = 0.0;
+        $failList     = [];
+
+        foreach ($gList as &$gr) {
+            $cr = max(0.0, (float)$gr['credits']);
+            $gc = trim((string)$gr['grade_code']);
+            $sp = trim((string)$gr['special_status']);
+            $regCredits += $cr;
+            if (is_numeric($gc)) {
+                $gpaCredits += $cr;
+                $gpaSum     += ((float)$gc * $cr);
+                if ((float)$gc >= 1.0) {
+                    $earnedCredit += $cr;
+                }
+            }
+            $isFail = ($gc === '0' || $gc === 'ร' || $gc === 'มส.' || $gc === 'มส' || $sp === 'ร' || $sp === 'มส.');
+            $gr['is_fail'] = $isFail;
+            $sc = (string)$gr['subject_code'];
+            $gr['att_pct'] = isset($aMap[$sc]) ? $aMap[$sc]['pct'] : null;
+
+            if ($isFail) {
+                $failList[] = [
+                    'subject_code' => $sc,
+                    'subject_name' => (string)$gr['subject_name'],
+                    'teacher_name' => (string)$gr['teacher_name'],
+                    'total_score'  => (float)$gr['total_score'],
+                    'grade_code'   => $gc !== '' ? $gc : $sp,
+                ];
+            }
+        }
+        unset($gr);
+
+        $attTotal = 0; $attPresent = 0; $attLate = 0; $attLeave = 0; $attAbsent = 0;
+        $attRisks = [];
+        foreach ($aMap as $sc => $ar) {
+            $attTotal   += (int)$ar['total_periods'];
+            $attPresent += (int)$ar['cnt_present'];
+            $attLate    += (int)$ar['cnt_late'];
+            $attLeave   += (int)$ar['cnt_leave'];
+            $attAbsent  += (int)$ar['cnt_absent'];
+            if ($ar['is_risk']) {
+                $attRisks[] = $ar;
+            }
+        }
+        $overallAttPct = $attTotal > 0 ? round((($attPresent + $attLate) / $attTotal) * 100, 1) : null;
+        $gpa  = $gpaCredits > 0 ? round($gpaSum / $gpaCredits, 2) : null;
+        $gpax = (!empty($gpaxAcc[$sid]) && ($gpaxAcc[$sid]['cr'] ?? 0) > 0)
+            ? round($gpaxAcc[$sid]['sum'] / $gpaxAcc[$sid]['cr'], 2)
+            : $gpa;
+
+        if ($gpa !== null) {
+            $gpaValues[] = $gpa;
+        }
+        if (!empty($failList)) {
+            $failStuCount++;
+            $failSubjCount += count($failList);
+        }
+        if (!empty($attRisks)) {
+            $attRiskStuCount++;
+        }
+
+        $pp6 = $pp6ByStu[$sid] ?? [
+            'reading_level'   => 'ดีเยี่ยม',
+            'char_level'      => 'ดีเยี่ยม',
+            'act_guidance'    => 'ผ่าน',
+            'act_club'        => 'ผ่าน',
+            'act_social'      => 'ผ่าน',
+            'advisor_comment' => '',
+        ];
+
+        $rowOut = [
+            'student_id'      => $sid,
+            'student_name'    => (string)$st['student_name'],
+            'level'           => (string)$st['level'],
+            'room'            => (string)$st['room'],
+            'grades'          => $gList,
+            'reg_credits'     => $regCredits,
+            'earned_credits'  => $earnedCredit,
+            'gpa'             => $gpa,
+            'gpax'            => $gpax,
+            'fail_list'       => $failList,
+            'att_risks'       => $attRisks,
+            'att_total'       => $attTotal,
+            'att_present'     => $attPresent,
+            'att_late'        => $attLate,
+            'att_leave'       => $attLeave,
+            'att_absent'      => $attAbsent,
+            'overall_att_pct' => $overallAttPct,
+            'pp6'             => $pp6,
+        ];
+        $enrichedStudents[] = $rowOut;
+
+        if (!empty($failList) || !empty($attRisks)) {
+            $alerts[] = $rowOut;
+        }
+    }
+
+    return [
+        'students'         => $enrichedStudents,
+        'advisors'         => $advisors,
+        'alerts'           => $alerts,
+        'total_students'   => count($enrichedStudents),
+        'fail_stu_count'   => $failStuCount,
+        'fail_subj_count'  => $failSubjCount,
+        'att_risk_count'   => $attRiskStuCount,
+        'room_avg_gpa'     => !empty($gpaValues) ? round(array_sum($gpaValues) / count($gpaValues), 2) : null,
+    ];
+}
+

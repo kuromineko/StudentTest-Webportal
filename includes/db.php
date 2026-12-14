@@ -115,7 +115,7 @@ function db(bool $closeConnection = false): ?PDO
     $pdo->exec('PRAGMA foreign_keys = ON;');
 
     // Run schema migration ONLY when schema version changes (avoids write-locks on every read request!)
-    $targetVersion = 10;
+    $targetVersion = 11;
     $curVersion = (int)$pdo->query('PRAGMA user_version;')->fetchColumn();
     if ($curVersion < $targetVersion) {
         init_portal_schema($pdo);
@@ -457,6 +457,43 @@ function init_portal_schema(PDO $pdo): void
         CREATE INDEX IF NOT EXISTS idx_gitem_struct ON grade_items(structure_id, slot_key);
         CREATE INDEX IF NOT EXISTS idx_giscore_item ON grade_item_scores(item_id);
         CREATE INDEX IF NOT EXISTS idx_giscore_stu ON grade_item_scores(student_id);
+
+        CREATE TABLE IF NOT EXISTS homeroom_advisors (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            semester TEXT NOT NULL DEFAULT '1',
+            academic_year TEXT NOT NULL DEFAULT '',
+            class_level TEXT NOT NULL,
+            room TEXT NOT NULL DEFAULT '',
+            teacher_code TEXT NOT NULL,
+            teacher_name TEXT NOT NULL DEFAULT '',
+            advisor_role TEXT NOT NULL DEFAULT 'ครูที่ปรึกษาหลัก',
+            created_at TEXT NOT NULL,
+            UNIQUE(semester, academic_year, class_level, room, teacher_code)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_homeroom_teacher ON homeroom_advisors(teacher_code);
+        CREATE INDEX IF NOT EXISTS idx_homeroom_class ON homeroom_advisors(semester, academic_year, class_level, room);
+
+        CREATE TABLE IF NOT EXISTS student_pp6_assessments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            semester TEXT NOT NULL DEFAULT '1',
+            academic_year TEXT NOT NULL DEFAULT '',
+            student_id TEXT NOT NULL,
+            class_level TEXT NOT NULL DEFAULT '',
+            room TEXT NOT NULL DEFAULT '',
+            reading_level TEXT NOT NULL DEFAULT 'ดีเยี่ยม',
+            char_level TEXT NOT NULL DEFAULT 'ดีเยี่ยม',
+            act_guidance TEXT NOT NULL DEFAULT 'ผ่าน',
+            act_club TEXT NOT NULL DEFAULT 'ผ่าน',
+            act_social TEXT NOT NULL DEFAULT 'ผ่าน',
+            advisor_comment TEXT NOT NULL DEFAULT '',
+            recorded_by TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL,
+            UNIQUE(semester, academic_year, student_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_pp6_stu ON student_pp6_assessments(student_id);
+        CREATE INDEX IF NOT EXISTS idx_pp6_term_class ON student_pp6_assessments(semester, academic_year, class_level, room);
 
         CREATE TABLE IF NOT EXISTS security_rate_limits (
             scope TEXT NOT NULL,

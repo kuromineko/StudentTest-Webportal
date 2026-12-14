@@ -228,10 +228,11 @@ function render_admin_layout_start(string $pageTitle, string $activeMenu): void
                 [
                     'title' => 'หมวด 1 : ข้อมูลพื้นฐาน & ลงทะเบียนเรียน',
                     'icon'  => 'users',
-                    'keys'  => ['master_data', 'course_registration', 'announcements'],
+                    'keys'  => ['master_data', 'course_registration', 'homeroom', 'announcements'],
                     'items' => [
                         ['key' => 'master_data',         'href' => 'master_data.php',         'icon' => 'users',     'label' => 'กลุ่มสาระ / วิชา / ครู / นร.'],
                         ['key' => 'course_registration', 'href' => 'course_registration.php', 'icon' => 'clipboard', 'label' => 'ลงทะเบียนเรียนรายห้อง'],
+                        ['key' => 'homeroom',            'href' => 'homeroom.php',            'icon' => 'award',     'label' => 'กำหนดครูที่ปรึกษาประจำห้อง'],
                         ['key' => 'announcements',       'href' => 'announcements.php',       'icon' => 'megaphone', 'label' => 'ประกาศข่าวสาร & แจ้งเตือน'],
                     ],
                 ],
@@ -377,7 +378,26 @@ function render_teacher_layout_start(string $pageTitle, string $activeMenu, ?arr
             </a>
 
             <?php
-            $teacherGroups = [
+            $myHomerooms = !empty($teacher['teacher_code']) ? get_teacher_homeroom_classes((string)$teacher['teacher_code']) : [];
+            $teacherGroups = [];
+            if (!empty($myHomerooms)) {
+                $firstHr = $myHomerooms[0];
+                $hrRoomLabel = (string)$firstHr['class_level'] . ((string)$firstHr['room'] !== '' ? '/' . (string)$firstHr['room'] : '');
+                $hrPrintHref = 'pp6_print.php?level=' . rawurlencode((string)$firstHr['class_level'])
+                    . '&room=' . rawurlencode((string)$firstHr['room'])
+                    . '&semester=' . rawurlencode((string)$firstHr['semester'])
+                    . '&year=' . rawurlencode((string)$firstHr['academic_year']);
+                $teacherGroups[] = [
+                    'title' => 'ครูที่ปรึกษา (' . $hrRoomLabel . ')',
+                    'icon'  => 'award',
+                    'keys'  => ['homeroom'],
+                    'items' => [
+                        ['key' => 'homeroom',  'href' => 'homeroom.php', 'icon' => 'users', 'label' => 'ห้องในที่ปรึกษา & แจ้งเตือน 0 ร มส'],
+                        ['key' => 'pp6_print', 'href' => $hrPrintHref,   'icon' => 'print', 'label' => 'พิมพ์ใบรายงาน ปพ.6 ทั้งห้อง', 'blank' => true],
+                    ],
+                ];
+            }
+            $teacherGroups = array_merge($teacherGroups, [
                 [
                     'title' => 'หมวด 1 : การสอน เวลาเรียน & ประกาศ',
                     'icon'  => 'timetable',
@@ -421,7 +441,7 @@ function render_teacher_layout_start(string $pageTitle, string $activeMenu, ?arr
                         ['key' => 'home',         'href' => '../index.php',                'icon' => 'external', 'label' => 'เปิดหน้าเว็บไซต์โรงเรียน', 'blank' => true],
                     ],
                 ],
-            ];
+            ]);
             foreach ($teacherGroups as $grp):
                 $hasAct = in_array($activeMenu, $grp['keys'], true);
                 $isOpen = $hasAct || $activeMenu === 'dashboard';

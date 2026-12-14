@@ -98,6 +98,38 @@ $ttCntStmt = $pdo->prepare('SELECT COUNT(*) FROM class_timetables WHERE semester
 $ttCntStmt->execute([':s' => $curTerm['semester'], ':y' => $curTerm['academic_year'], ':tc' => (string)$teacher['teacher_code']]);
 $myWeeklyPeriods = (int)$ttCntStmt->fetchColumn();
 
+// งานครูที่ปรึกษาประจำชั้น (แสดงแจ้งเตือน 0/ร/มส. และเวลาเรียน <80% ทันทีเมื่อเข้าสู่ระบบ)
+$myHomerooms   = get_teacher_homeroom_classes($tCodeNow);
+$homeroomCards = [];
+$hrHasAnyAlert = false;
+if (!empty($myHomerooms)) {
+    $hrTermSem  = $curTerm['semester'];
+    $hrTermYr   = $curTerm['academic_year'];
+    $hasCurTerm = false;
+    foreach ($myHomerooms as $hrRow) {
+        if ((string)$hrRow['semester'] === $hrTermSem && (string)$hrRow['academic_year'] === $hrTermYr) {
+            $hasCurTerm = true;
+            break;
+        }
+    }
+    if (!$hasCurTerm) {
+        $hrTermSem = (string)$myHomerooms[0]['semester'];
+        $hrTermYr  = (string)$myHomerooms[0]['academic_year'];
+    }
+    foreach ($myHomerooms as $hrRow) {
+        if ((string)$hrRow['semester'] === $hrTermSem && (string)$hrRow['academic_year'] === $hrTermYr) {
+            $an = get_homeroom_analytics((string)$hrRow['class_level'], (string)$hrRow['room'], $hrTermSem, $hrTermYr);
+            if ($an['fail_stu_count'] > 0 || $an['att_risk_count'] > 0) {
+                $hrHasAnyAlert = true;
+            }
+            $homeroomCards[] = [
+                'meta'      => $hrRow,
+                'analytics' => $an,
+            ];
+        }
+    }
+}
+
 render_teacher_layout_start('ภาพรวมงานสอนและรายวิชาที่รับผิดชอบ', 'dashboard');
 ?>
 
@@ -131,6 +163,138 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
         </div>
     </div>
 </div>
+
+<?php if (!empty($homeroomCards)): ?>
+<div class="card" style="margin-bottom:20px; border-left:4px solid <?= $hrHasAnyAlert ? 'var(--danger)' : 'var(--success)' ?>;">
+    <div class="card-header">
+        <h2>
+            <?= svg_icon($hrHasAnyAlert ? 'alert' : 'users', 19) ?>
+            แผงแจ้งเตือนครูที่ปรึกษาประจำชั้น (ภาคเรียน <?= e($homeroomCards[0]['meta']['semester']) ?>/<?= e($homeroomCards[0]['meta']['academic_year']) ?>)
+        </h2>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <?php
+            $firstHr = $homeroomCards[0]['meta'];
+            $firstHrIdQ = 'hr_id=' . (int)$firstHr['id']
+                . '&semester=' . rawurlencode((string)$firstHr['semester'])
+                . '&year=' . rawurlencode((string)$firstHr['academic_year']);
+            $firstPp6Q = 'level=' . rawurlencode((string)$firstHr['class_level'])
+                . '&room=' . rawurlencode((string)$firstHr['room'])
+                . '&semester=' . rawurlencode((string)$firstHr['semester'])
+                . '&year=' . rawurlencode((string)$firstHr['academic_year']);
+            ?>
+            <a href="homeroom.php?<?= e($firstHrIdQ) ?>" class="btn btn-primary btn-sm">
+                <?= svg_icon('users', 14) ?> เปิดระบบครูที่ปรึกษา
+            </a>
+            <a href="pp6_print.php?<?= e($firstPp6Q) ?>" target="_blank" class="btn btn-success btn-sm">
+                <?= svg_icon('print', 14) ?> พิมพ์ ปพ.6 ทั้งห้อง
+            </a>
+        </div>
+    </div>
+    <div class="card-body" style="padding:14px 18px;">
+        <?php foreach ($homeroomCards as $idxHr => $hc): ?>
+            <?php
+            $m  = $hc['meta'];
+            $an = $hc['analytics'];
+            $roomLabel = (string)$m['class_level'] . ((string)$m['room'] !== '' ? '/' . (string)$m['room'] : ' (ทุกห้อง)');
+            $hrLinkQ = 'hr_id=' . (int)$m['id']
+                . '&semester=' . rawurlencode((string)$m['semester'])
+                . '&year=' . rawurlencode((string)$m['academic_year']);
+            $hrQ = 'level=' . rawurlencode((string)$m['class_level'])
+                . '&room=' . rawurlencode((string)$m['room'])
+                . '&semester=' . rawurlencode((string)$m['semester'])
+                . '&year=' . rawurlencode((string)$m['academic_year']);
+            ?>
+            <div style="<?= $idxHr > 0 ? 'margin-top:14px; padding-top:14px; border-top:1px dashed var(--border);' : '' ?>">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <strong style="font-size:15px; color:var(--primary);">ห้องที่ปรึกษา <?= e($roomLabel) ?></strong>
+                        <span class="badge badge-draft"><?= e((string)$m['advisor_role']) ?></span>
+                        <span class="badge badge-fair">นักเรียน <?= number_format((int)$an['total_students']) ?> คน</span>
+                        <?php if ($an['fail_stu_count'] > 0): ?>
+                            <span class="badge badge-improve">ติด 0 / ร / มส. : <?= number_format((int)$an['fail_stu_count']) ?> คน (<?= number_format((int)$an['fail_subj_count']) ?> วิชา)</span>
+                        <?php else: ?>
+                            <span class="badge badge-published">ปลอด 0 / ร / มส.</span>
+                        <?php endif; ?>
+                        <?php if ($an['att_risk_count'] > 0): ?>
+                            <span class="badge badge-improve">เวลาเรียน &lt;80% : <?= number_format((int)$an['att_risk_count']) ?> คน</span>
+                        <?php else: ?>
+                            <span class="badge badge-published">เวลาเรียนปกติทุกคน</span>
+                        <?php endif; ?>
+                        <?php if ($an['room_avg_gpa'] !== null): ?>
+                            <span class="badge badge-excellent">GPA เฉลี่ยห้อง <?= number_format((float)$an['room_avg_gpa'], 2) ?></span>
+                        <?php endif; ?>
+                    </div>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <a href="homeroom.php?<?= e($hrLinkQ) ?>" class="btn btn-secondary btn-sm"><?= svg_icon('document', 13) ?> ตรวจรายละเอียด / ประเมิน ปพ.6</a>
+                        <a href="pp6_print.php?<?= e($hrQ) ?>" target="_blank" class="btn btn-secondary btn-sm"><?= svg_icon('print', 13) ?> พิมพ์ ปพ.6</a>
+                    </div>
+                </div>
+
+                <?php if (!empty($an['alerts'])): ?>
+                    <div class="table-responsive" style="margin-top:6px;">
+                        <table class="data-table" style="font-size:13px;">
+                            <thead>
+                                <tr>
+                                    <th style="width:105px;">รหัสนักเรียน</th>
+                                    <th style="width:190px;">ชื่อ - นามสกุล</th>
+                                    <th>รายการติด 0 / ร / มส.</th>
+                                    <th>วิชาที่เวลาเรียนไม่พอ (&lt;80%)</th>
+                                    <th class="text-center" style="width:120px;">พิมพ์รายคน</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach (array_slice($an['alerts'], 0, 5) as $al): ?>
+                                    <tr>
+                                        <td><strong><?= e($al['student_id']) ?></strong></td>
+                                        <td><?= e($al['student_name']) ?></td>
+                                        <td>
+                                            <?php if (empty($al['fail_list'])): ?>
+                                                <span style="color:var(--text-muted);">-</span>
+                                            <?php else: ?>
+                                                <?php foreach ($al['fail_list'] as $fl): ?>
+                                                    <span class="badge badge-improve" style="margin:1px 3px 1px 0;">
+                                                        <?= e($fl['subject_code']) ?> (<?= e($fl['grade_code']) ?>)
+                                                    </span>
+                                                <?php endforeach; ?>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td>
+                                            <?php if (empty($al['att_risks'])): ?>
+                                                <span style="color:var(--text-muted);">-</span>
+                                            <?php else: ?>
+                                                <?php foreach ($al['att_risks'] as $ar): ?>
+                                                    <span class="badge badge-fair" style="margin:1px 3px 1px 0; color:#92400e;">
+                                                        <?= e($ar['subject_code']) ?> (<?= number_format((float)$ar['pct'], 1) ?>%)
+                                                    </span>
+                                                <?php endforeach; ?>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="text-center">
+                                            <a href="pp6_print.php?<?= e($hrQ . '&student_id=' . rawurlencode((string)$al['student_id'])) ?>" target="_blank" class="btn btn-secondary btn-sm">
+                                                <?= svg_icon('print', 12) ?> ปพ.6
+                                            </a>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <?php if (count($an['alerts']) > 5): ?>
+                        <div style="margin-top:8px; font-size:12.5px; color:var(--text-muted);">
+                            แสดง 5 จาก <?= number_format(count($an['alerts'])) ?> คนที่ต้องติดตาม —
+                            <a href="homeroom.php?<?= e($hrLinkQ) ?>" style="font-weight:600; color:var(--primary);">ดูทั้งหมดและส่งออก Excel ในหน้าครูที่ปรึกษา</a>
+                        </div>
+                    <?php endif; ?>
+                <?php else: ?>
+                    <div style="font-size:13.5px; color:var(--success); font-weight:600;">
+                        <?= svg_icon('check_circle', 15) ?> นักเรียนในห้อง <?= e($roomLabel) ?> ไม่มีรายการติด 0 / ร / มส. หรือเวลาเรียนต่ำกว่าเกณฑ์ 80% ในขณะนี้
+                    </div>
+                <?php endif; ?>
+            </div>
+        <?php endforeach; ?>
+    </div>
+</div>
+<?php endif; ?>
 
 <?php if (!empty($adminNotices)): ?>
 <div class="card" style="margin-bottom:20px; border-left:4px solid var(--accent);">

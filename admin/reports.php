@@ -261,5 +261,61 @@ render_admin_layout_start('ศูนย์พิมพ์รายงานแ�
     </div>
 </div>
 
+<!-- 7. พิมพ์ใบรายงานผลการพัฒนาคุณภาพผู้เรียนรายบุคคล (ปพ.6 — A4) -->
+<?php $curTermRep = current_academic_term(); ?>
+<div class="card" style="margin-top:20px; border-left:4px solid var(--accent);">
+    <div class="card-header">
+        <h2><?= svg_icon('grade', 19) ?> 7. พิมพ์แบบรายงานผลการพัฒนาคุณภาพผู้เรียนรายบุคคล (ปพ.6 — A4)</h2>
+        <a href="homeroom.php" class="btn btn-secondary btn-sm"><?= svg_icon('users', 14) ?> กำหนดครูที่ปรึกษา</a>
+    </div>
+    <div class="card-body">
+        <p style="margin:0 0 14px; font-size:13.5px; color:var(--text-muted); line-height:1.6;">
+            พิมพ์ใบ <strong>ปพ.6</strong> มาตรฐาน สพฐ. ครบทุกรายวิชา (หน่วยกิต, คะแนนรวม, เกรด, GPA, GPAX, สถิติเวลาเรียน, อ่านคิดวิเคราะห์, คุณลักษณะอันพึงประสงค์, กิจกรรมพัฒนาผู้เรียน, ความเห็นครูที่ปรึกษา และช่องลงนามผู้ปกครอง) สั่งพิมพ์ได้ทั้ง <strong>รายบุคคล</strong> หรือ <strong>ทั้งห้อง (1 คน/หน้า A4)</strong>
+        </p>
+        <form method="get" action="../teacher/pp6_print.php" target="_blank">
+            <div style="display:grid; grid-template-columns:1fr 1fr 1fr 1fr 1.2fr auto; gap:10px; align-items:end;">
+                <div class="form-group" style="margin:0;">
+                    <label class="form-label">ภาคเรียน</label>
+                    <select name="semester" class="form-control">
+                        <option value="1" <?= $curTermRep['semester'] === '1' ? 'selected' : '' ?>>ภาคเรียนที่ 1</option>
+                        <option value="2" <?= $curTermRep['semester'] === '2' ? 'selected' : '' ?>>ภาคเรียนที่ 2</option>
+                        <option value="ฤดูร้อน" <?= $curTermRep['semester'] === 'ฤดูร้อน' ? 'selected' : '' ?>>ภาคฤดูร้อน</option>
+                    </select>
+                </div>
+                <div class="form-group" style="margin:0;">
+                    <label class="form-label">ปีการศึกษา</label>
+                    <input type="text" name="year" class="form-control" value="<?= e($curTermRep['academic_year']) ?>" maxlength="4" required>
+                </div>
+                <div class="form-group" style="margin:0;">
+                    <label class="form-label">ระดับชั้น *</label>
+                    <select name="level" class="form-control" required>
+                        <?php foreach ($levels as $lv): ?>
+                            <option value="<?= e($lv) ?>"><?= e($lv) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="form-group" style="margin:0;">
+                    <label class="form-label">ห้องเรียน</label>
+                    <select name="room" class="form-control">
+                        <option value="">ทุกห้องในชั้น</option>
+                        <?php foreach ($rooms as $rm): ?>
+                            <option value="<?= e($rm) ?>">ห้อง <?= e($rm) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="form-group" style="margin:0;">
+                    <label class="form-label">รหัสนักเรียน (เว้นว่าง=ทั้งห้อง)</label>
+                    <input type="text" name="student_id" class="form-control" placeholder="พิมพ์รหัสหากพิมพ์รายคน">
+                </div>
+                <div>
+                    <button type="submit" class="btn btn-primary" style="height:42px; white-space:nowrap;">
+                        <?= svg_icon('print', 15) ?> พิมพ์ ปพ.6 (A4)
+                    </button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
 <?php render_admin_layout_end(); ?>
 
