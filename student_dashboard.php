@@ -263,6 +263,23 @@ $approvedGradesStmt = $pdo->prepare("
 $approvedGradesStmt->execute([':sid' => $studentId, ':sem' => $gSem, ':yr' => $gYear]);
 $approvedGrades = $approvedGradesStmt->fetchAll();
 
+// รายวิชาที่ลงทะเบียนเรียนของห้องเรียนนี้ในภาคเรียนที่เลือก (แยกตามกลุ่มสาระการเรียนรู้)
+$stuRegStmt = $pdo->prepare("
+    SELECT cr.*, COALESCE(NULLIF(cr.group_name, ''), sg.group_name, 'ไม่ระบุกลุ่มสาระ') AS disp_group,
+           COALESCE(sg.sort_order, 99) AS g_sort
+    FROM course_registrations cr
+    LEFT JOIN subject_groups sg ON sg.id = cr.group_id
+    WHERE cr.semester = :sem AND cr.academic_year = :yr AND cr.class_level = :lvl
+      AND (cr.room = '' OR cr.room = :rm)
+    ORDER BY g_sort ASC, cr.subject_type ASC, cr.subject_code ASC
+");
+$stuRegStmt->execute([':sem' => $gSem, ':yr' => $gYear, ':lvl' => $studentLvl, ':rm' => $studentRoom]);
+$studentRegisteredCourses = $stuRegStmt->fetchAll();
+$stuRegTotalCredits = 0.0;
+foreach ($studentRegisteredCourses as $src) {
+    $stuRegTotalCredits += (float)$src['credits'];
+}
+
 $stuTotalCredits = 0.0;
 $stuGpaCredits   = 0.0;
 $stuWeightedSum  = 0.0;
@@ -1012,6 +1029,46 @@ render_head('ศูนย์บริการนักเรียน', '');
                     </table>
                 </div>
             </div>
+
+            <?php if (!empty($studentRegisteredCourses)): ?>
+            <!-- รายวิชาที่ลงทะเบียนเรียนประจำภาคเรียน (แยกตามกลุ่มสาระการเรียนรู้) -->
+            <div class="card" style="margin-bottom:20px;">
+                <div class="card-header">
+                    <h2><?= svg_icon('book', 19) ?> รายวิชาที่ลงทะเบียนเรียน ชั้น <?= e($studentLvl) ?><?= $studentRoom !== '' ? '/' . e($studentRoom) : '' ?> — ภาคเรียนที่ <?= e($gSem) ?>/<?= e($gYear) ?> (<?= count($studentRegisteredCourses) ?> วิชา · <?= e(format_score_num($stuRegTotalCredits)) ?> หน่วยกิต)</h2>
+                </div>
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th style="width:190px;">กลุ่มสาระการเรียนรู้</th>
+                                <th style="width:105px;">รหัสวิชา</th>
+                                <th>ชื่อรายวิชา</th>
+                                <th class="text-center" style="width:95px;">ประเภท</th>
+                                <th class="text-center" style="width:75px;">หน่วยกิต</th>
+                                <th>ครูผู้สอน / ห้องเรียน</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($studentRegisteredCourses as $src): ?>
+                                <tr>
+                                    <td><span class="badge badge-fair" style="white-space:normal; text-align:left;"><?= e($src['disp_group']) ?></span></td>
+                                    <td><strong><?= e($src['subject_code']) ?></strong></td>
+                                    <td><strong><?= e($src['subject_name']) ?></strong></td>
+                                    <td class="text-center" style="font-size:13px;"><?= e($src['subject_type'] ?: 'พื้นฐาน') ?></td>
+                                    <td class="text-center"><strong><?= e(format_score_num((float)$src['credits'])) ?></strong></td>
+                                    <td style="font-size:13px;">
+                                        <?= e($src['teacher_name'] ?: '-') ?>
+                                        <?php if ((string)$src['classroom'] !== ''): ?>
+                                            <div style="font-size:12px; color:var(--text-muted);"><?= e($src['classroom']) ?></div>
+                                        <?php endif; ?>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <?php endif; ?>
 
             <!-- สรุปสถิติเวลาเรียนรายวิชา (เช็คชื่อ) -->
             <div class="card" style="margin-bottom:20px;">

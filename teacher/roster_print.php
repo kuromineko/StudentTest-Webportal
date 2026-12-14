@@ -4,10 +4,11 @@ require_once dirname(__DIR__) . '/includes/bootstrap.php';
 $teacher  = require_teacher('../');
 $pdo      = db();
 $s        = get_settings();
-$assigned = get_teacher_assigned_subjects((string)$teacher['teacher_code']);
+$assigned = get_teacher_teaching_courses((string)$teacher['teacher_code']);
 
 $esId          = isset($_GET['es_id']) ? (int)$_GET['es_id'] : 0;
-$activeSubject = resolve_teacher_exam_subject($esId, $teacher);
+$regId         = isset($_GET['reg_id']) ? (int)$_GET['reg_id'] : 0;
+$activeSubject = resolve_teacher_teaching_course($esId, $regId, $teacher);
 
 if (!$activeSubject) {
     exit('ยังไม่มีรายวิชาที่ได้รับมอบหมายสำหรับพิมพ์รายชื่อนักเรียน');
@@ -17,7 +18,7 @@ $esId        = (int)$activeSubject['id'];
 $subjectCode = (string)$activeSubject['subject_code'];
 $subjectName = (string)$activeSubject['subject_name'];
 $classLevel  = (string)$activeSubject['class_level'];
-$roomFilter  = trim((string)($_GET['room'] ?? ''));
+$roomFilter  = trim((string)($_GET['room'] ?? ($activeSubject['room'] ?? '')));
 $mode        = trim((string)($_GET['mode'] ?? 'score_5')); // exam_sign | score_5 | score_10 | check_15 | roster
 if (!in_array($mode, ['exam_sign', 'score_5', 'score_10', 'check_15', 'roster'], true)) {
     $mode = 'score_5';

@@ -4,10 +4,11 @@ require_once dirname(__DIR__) . '/includes/spreadsheet.php';
 
 $teacher  = require_teacher('../');
 $pdo      = db();
-$assigned = get_teacher_assigned_subjects((string)$teacher['teacher_code']);
+$assigned = get_teacher_teaching_courses((string)$teacher['teacher_code']);
 
 $esId          = isset($_GET['es_id']) ? (int)$_GET['es_id'] : 0;
-$activeSubject = resolve_teacher_exam_subject($esId, $teacher);
+$regId         = isset($_GET['reg_id']) ? (int)$_GET['reg_id'] : 0;
+$activeSubject = resolve_teacher_teaching_course($esId, $regId, $teacher);
 
 if (!$activeSubject) {
     set_flash('warning', 'ยังไม่มีรายวิชาที่ได้รับมอบหมายให้คุณ กรุณาติดต่อฝ่ายวิชาการ');
@@ -17,7 +18,7 @@ if (!$activeSubject) {
 $esId        = (int)$activeSubject['id'];
 $subjectCode = (string)$activeSubject['subject_code'];
 $classLevel  = (string)$activeSubject['class_level'];
-$roomFilter  = trim((string)($_GET['room'] ?? ''));
+$roomFilter  = trim((string)($_GET['room'] ?? ($activeSubject['room'] ?? '')));
 $attendDate  = trim((string)($_GET['date'] ?? date('Y-m-d')));
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $attendDate)) {
     $attendDate = date('Y-m-d');

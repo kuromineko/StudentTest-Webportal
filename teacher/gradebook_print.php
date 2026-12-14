@@ -12,6 +12,7 @@ $s   = get_settings();
 
 $structId   = isset($_GET['struct_id']) ? (int)$_GET['struct_id'] : 0;
 $esId       = isset($_GET['es_id']) ? (int)$_GET['es_id'] : 0;
+$regId      = isset($_GET['reg_id']) ? (int)$_GET['reg_id'] : 0;
 $roomFilter = trim((string)($_GET['room'] ?? ''));
 
 $structure = null;
@@ -19,10 +20,13 @@ if ($structId > 0) {
     $st = $pdo->prepare('SELECT * FROM grade_structures WHERE id = :id LIMIT 1');
     $st->execute([':id' => $structId]);
     $structure = $st->fetch() ?: null;
-} elseif ($esId > 0 && $isTeacher) {
+} elseif (($esId !== 0 || $regId > 0) && $isTeacher) {
     $teacher = require_teacher('../');
-    $activeSubject = resolve_teacher_exam_subject($esId, $teacher);
+    $activeSubject = resolve_teacher_teaching_course($esId, $regId, $teacher);
     if ($activeSubject) {
+        if ($roomFilter === '' && !empty($activeSubject['room'])) {
+            $roomFilter = (string)$activeSubject['room'];
+        }
         $st = $pdo->prepare('SELECT * FROM grade_structures WHERE semester = :s AND academic_year = :y AND subject_code = :sc AND class_level = :lv LIMIT 1');
         $st->execute([
             ':s'  => (string)($activeSubject['semester'] ?: '1'),

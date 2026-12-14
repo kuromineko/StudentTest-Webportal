@@ -53,10 +53,11 @@ render_admin_layout_start('ภาพรวมระบบ (Dashboard)', 'dashboa
 <div class="steps-grid" style="margin:0 0 22px; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));">
     <div class="step-card">
         <div class="step-num">1</div>
-        <h3>ข้อมูลพื้นฐาน &amp; ประกาศ</h3>
-        <p style="margin-bottom:14px;">จัดการรายวิชา ครู นักเรียน (รองรับ Excel) และประกาศข่าวสารถึงครู/นักเรียน (ใช้งานอยู่ <?= number_format($annActive) ?> ประกาศ)</p>
+        <h3>ข้อมูลพื้นฐาน &amp; ลงทะเบียนเรียน</h3>
+        <p style="margin-bottom:14px;">สร้างกลุ่มสาระการเรียนรู้ เพิ่มรายวิชา ครู นักเรียน และลงทะเบียนรายวิชาประจำห้องเรียน (ใช้งานอยู่ <?= number_format($annActive) ?> ประกาศ)</p>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <a href="master_data.php" class="btn btn-primary btn-sm"><?= svg_icon('users', 14) ?> ข้อมูลพื้นฐาน</a>
+            <a href="master_data.php" class="btn btn-primary btn-sm"><?= svg_icon('users', 14) ?> กลุ่มสาระ/วิชา/ครู/นร.</a>
+            <a href="course_registration.php" class="btn btn-success btn-sm"><?= svg_icon('clipboard', 14) ?> ลงทะเบียนเรียน</a>
             <a href="announcements.php" class="btn btn-secondary btn-sm"><?= svg_icon('megaphone', 14) ?> ประกาศข่าว</a>
         </div>
     </div>

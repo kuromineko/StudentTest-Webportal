@@ -470,3 +470,127 @@ function resolve_teacher_exam_subject(int $examSubjectId, array $teacher): ?arra
     return $assigned[0];
 }
 
+/**
+ * Fetch all course_registrations assigned to a teacher (across terms/rooms, grouped by learning area)
+ */
+function get_teacher_registered_courses(string $teacherCode): array
+{
+    $stmt = db()->prepare("
+        SELECT cr.*,
+               COALESCE(NULLIF(cr.group_name, ''), sg.group_name, 'ไม่ระบุกลุ่มสาระ') AS display_group_name,
+               COALESCE(sg.sort_order, 99) AS group_sort,
+               (SELECT COUNT(*) FROM students st
+                WHERE st.level = cr.class_level
+                  AND (cr.room = '' OR st.room = cr.room)) AS target_students
+        FROM course_registrations cr
+        LEFT JOIN subject_groups sg ON sg.id = cr.group_id
+        WHERE LOWER(cr.teacher_code) = LOWER(:tc)
+        ORDER BY cr.academic_year DESC, cr.semester DESC, group_sort ASC, cr.class_level ASC, CAST(cr.room AS INTEGER), cr.room ASC, cr.subject_code ASC
+    ");
+    $stmt->execute([':tc' => $teacherCode]);
+    return $stmt->fetchAll();
+}
+
+/**
+ * Unified list of teaching courses for Attendance / Gradebook / Roster Print:
+ * Combines exam_subjects (positive id) and course_registrations (as negative id -regId when not already matched),
+ * so teachers can take attendance, record scores & cut grades immediately after course registration even before creating an exam project.
+ */
+function get_teacher_teaching_courses(string $teacherCode): array
+{
+    $examList = get_teacher_assigned_subjects($teacherCode);
+    $regList  = get_teacher_registered_courses($teacherCode);
+
+    $result = [];
+    $seen   = [];
+
+    foreach ($examList as $es) {
+        $key = strtolower(trim((string)$es['semester']) . '|' . trim((string)$es['academic_year']) . '|' . trim((string)$es['class_level']) . '|' . trim((string)$es['subject_code']));
+        $es['source_type'] = 'exam';
+        $es['reg_id']      = 0;
+        $es['room']        = '';
+        $es['credits']     = 1.0;
+        $es['group_name']  = '';
+        $result[] = $es;
+        $seen[$key] = count($result) - 1;
+    }
+
+    foreach ($regList as $cr) {
+        $key = strtolower(trim((string)$cr['semester']) . '|' . trim((string)$cr['academic_year']) . '|' . trim((string)$cr['class_level']) . '|' . trim((string)$cr['subject_code']));
+        if (isset($seen[$key])) {
+            $idx = $seen[$key];
+            if ($result[$idx]['group_name'] === '') {
+                $result[$idx]['group_name'] = (string)$cr['display_group_name'];
+                $result[$idx]['credits']    = (float)$cr['credits'];
+            }
+            if ((string)$cr['room'] !== '' && $result[$idx]['room'] === '') {
+                $result[$idx]['room'] = (string)$cr['room'];
+            }
+            continue;
+        }
+        $result[] = [
+            'id'                => -((int)$cr['id']),
+            'reg_id'            => (int)$cr['id'],
+            'portal_project_id' => 0,
+            'subject_code'      => (string)$cr['subject_code'],
+            'subject_name'      => (string)$cr['subject_name'],
+            'class_level'       => (string)$cr['class_level'],
+            'room'              => (string)$cr['room'],
+            'teacher_code'      => (string)$cr['teacher_code'],
+            'teacher_name'      => (string)$cr['teacher_name'],
+            'total_questions'   => 0,
+            'project_name'      => 'ลงทะเบียนเรียน ' . $cr['semester'] . '/' . $cr['academic_year'] . ($cr['room'] !== '' ? (' ห้อง ' . $cr['room']) : ''),
+            'academic_year'     => (string)$cr['academic_year'],
+            'semester'          => (string)$cr['semester'],
+            'is_published'      => 0,
+            'credits'           => (float)$cr['credits'],
+            'group_name'        => (string)$cr['display_group_name'],
+            'source_type'       => 'registration',
+        ];
+        $seen[$key] = count($result) - 1;
+    }
+
+    return $result;
+}
+
+function resolve_teacher_teaching_course(int $esId, int $regId, array $teacher): ?array
+{
+    $courses = get_teacher_teaching_courses((string)$teacher['teacher_code']);
+    if (empty($courses)) {
+        return null;
+    }
+    if ($regId > 0) {
+        // Match exact registration first, or matching subject+level+term in unified list
+        foreach ($courses as $c) {
+            if ((int)$c['reg_id'] === $regId || (int)$c['id'] === -$regId) {
+                return $c;
+            }
+        }
+        $rStmt = db()->prepare('SELECT * FROM course_registrations WHERE id = :id AND LOWER(teacher_code) = LOWER(:tc) LIMIT 1');
+        $rStmt->execute([':id' => $regId, ':tc' => (string)$teacher['teacher_code']]);
+        $cr = $rStmt->fetch();
+        if ($cr) {
+            foreach ($courses as $c) {
+                if ((string)$c['subject_code'] === (string)$cr['subject_code']
+                    && (string)$c['class_level'] === (string)$cr['class_level']
+                    && (string)$c['semester'] === (string)$cr['semester']
+                    && (string)$c['academic_year'] === (string)$cr['academic_year']) {
+                    if ((string)$cr['room'] !== '') {
+                        $c['room'] = (string)$cr['room'];
+                    }
+                    return $c;
+                }
+            }
+        }
+    }
+    if ($esId !== 0) {
+        foreach ($courses as $c) {
+            if ((int)$c['id'] === $esId) {
+                return $c;
+            }
+        }
+        return null;
+    }
+    return $courses[0];
+}
+

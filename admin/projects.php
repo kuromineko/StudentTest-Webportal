@@ -230,6 +230,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             set_flash('success', "บันทึกรายวิชาสอบ {$sCode} ({$cLevel}) และมอบหมายให้ {$tName} เรียบร้อยแล้ว");
             redirect('projects.php?manage=' . $pid . '#subjectManager');
+        } elseif ($action === 'import_from_registrations' && $pid > 0) {
+            $pRowStmt = $pdo->prepare('SELECT semester, academic_year FROM exam_projects WHERE id = :id LIMIT 1');
+            $pRowStmt->execute([':id' => $pid]);
+            $pRow = $pRowStmt->fetch();
+            if ($pRow) {
+                $rStmt = $pdo->prepare('
+                    SELECT class_level, subject_code, MAX(subject_name) AS subject_name,
+                           MAX(teacher_code) AS teacher_code, MAX(teacher_name) AS teacher_name
+                    FROM course_registrations
+                    WHERE semester = :s AND academic_year = :y
+                    GROUP BY class_level, subject_code
+                    ORDER BY class_level ASC, subject_code ASC
+                ');
+                $rStmt->execute([':s' => (string)$pRow['semester'], ':y' => (string)$pRow['academic_year']]);
+                $regSubs = $rStmt->fetchAll();
+
+                if (empty($regSubs)) {
+                    set_flash('warning', "ยังไม่มีรายวิชาที่ลงทะเบียนเรียนในภาคเรียน {$pRow['semester']}/{$pRow['academic_year']} กรุณาไปที่เมนู ลงทะเบียนเรียนรายห้อง ก่อน");
+                } else {
+                    $insEs = $pdo->prepare('
+                        INSERT INTO exam_subjects (portal_project_id, subject_code, subject_name, class_level, teacher_code, teacher_name, total_questions)
+                        VALUES (:pid, :code, :name, :lvl, :tcode, :tname, 20)
+                        ON CONFLICT(portal_project_id, subject_code, class_level) DO UPDATE SET
+                            subject_name = excluded.subject_name,
+                            teacher_code = CASE WHEN excluded.teacher_code != \'\' THEN excluded.teacher_code ELSE exam_subjects.teacher_code END,
+                            teacher_name = CASE WHEN excluded.teacher_name != \'\' THEN excluded.teacher_name ELSE exam_subjects.teacher_name END
+                    ');
+                    $pdo->beginTransaction();
+                    foreach ($regSubs as $rs) {
+                        $insEs->execute([
+                            ':pid'   => $pid,
+                            ':code'  => (string)$rs['subject_code'],
+                            ':name'  => (string)$rs['subject_name'],
+                            ':lvl'   => (string)$rs['class_level'],
+                            ':tcode' => (string)$rs['teacher_code'],
+                            ':tname' => (string)$rs['teacher_name'],
+                        ]);
+                    }
+                    $pdo->commit();
+                    set_flash('success', 'ดึงรายวิชาและครูผู้สอนจากทะเบียนลงทะเบียนเรียนเข้าโครงการสอบสำเร็จ ' . count($regSubs) . ' รายวิชา');
+                }
+            }
+            redirect('projects.php?manage=' . $pid . '#subjectManager');
         } elseif ($action === 'delete_exam_subject' && $pid > 0) {
             $esId = (int)($_POST['exam_subject_id'] ?? 0);
             if ($esId > 0) {
@@ -484,7 +527,17 @@ render_admin_layout_start('โครงการสอบ & มอบหมา�
             <?= svg_icon('book', 19) ?>
             รายวิชาและครูผู้สอนในโครงการ: <?= e($manageProject['project_name']) ?> (<?= e($manageProject['semester']) ?>/<?= e($manageProject['academic_year']) ?>)
         </h2>
-        <a href="projects.php" class="btn btn-secondary btn-sm">ปิดหน้าต่างนี้</a>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <form method="post" action="projects.php?manage=<?= (int)$manageProject['id'] ?>#subjectManager" style="display:inline;" onsubmit="return confirm('ดึงรายวิชาและครูผู้สอนทั้งหมดจากทะเบียนลงทะเบียนเรียน (<?= e($manageProject['semester']) ?>/<?= e($manageProject['academic_year']) ?>) เข้าโครงการสอบนี้?');">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="import_from_registrations">
+                <input type="hidden" name="project_id" value="<?= (int)$manageProject['id'] ?>">
+                <button type="submit" class="btn btn-success btn-sm">
+                    <?= svg_icon('download', 14) ?> ดึงวิชาจากทะเบียนลงทะเบียนเรียน (<?= e($manageProject['semester']) ?>/<?= e($manageProject['academic_year']) ?>)
+                </button>
+            </form>
+            <a href="projects.php" class="btn btn-secondary btn-sm">ปิดหน้าต่างนี้</a>
+        </div>
     </div>
     <div class="card-body" style="background:var(--surface-soft); border-bottom:1px solid var(--border);">
         <form method="post" action="projects.php?manage=<?= (int)$manageProject['id'] ?>#subjectManager" id="assignSubjectForm">

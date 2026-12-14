@@ -6,7 +6,8 @@ $pdo     = db();
 $s       = get_settings();
 
 $esId          = isset($_GET['es_id']) ? (int)$_GET['es_id'] : 0;
-$activeSubject = resolve_teacher_exam_subject($esId, $teacher);
+$regId         = isset($_GET['reg_id']) ? (int)$_GET['reg_id'] : 0;
+$activeSubject = resolve_teacher_teaching_course($esId, $regId, $teacher);
 if (!$activeSubject) {
     exit('ไม่พบรายวิชาที่ต้องการพิมพ์สรุปเวลาเรียน');
 }
@@ -14,7 +15,7 @@ if (!$activeSubject) {
 $subjectCode = (string)$activeSubject['subject_code'];
 $subjectName = (string)$activeSubject['subject_name'];
 $classLevel  = (string)$activeSubject['class_level'];
-$roomFilter  = trim((string)($_GET['room'] ?? ''));
+$roomFilter  = trim((string)($_GET['room'] ?? ($activeSubject['room'] ?? '')));
 
 $sql = "SELECT student_id, student_name, level, room FROM students WHERE (:lvl = '' OR level = :lvl2)";
 $params = [':lvl' => $classLevel, ':lvl2' => $classLevel];

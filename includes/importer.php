@@ -356,6 +356,64 @@ function import_stdb_file(
             }
         }
 
+        if (stdb_table_exists($src, 'SubjectGroups')) {
+            $upGrp = $dst->prepare('
+                INSERT INTO subject_groups (group_code, group_name, sort_order, created_at)
+                VALUES (:c, :n, :o, :t)
+                ON CONFLICT(group_code) DO UPDATE SET group_name = excluded.group_name, sort_order = excluded.sort_order
+            ');
+            foreach ($src->query('SELECT * FROM SubjectGroups')->fetchAll() as $gr) {
+                $gc = trim((string)($gr['GroupCode'] ?? ''));
+                $gn = trim((string)($gr['GroupName'] ?? ''));
+                if ($gc === '' || $gn === '') continue;
+                $upGrp->execute([
+                    ':c' => $gc,
+                    ':n' => $gn,
+                    ':o' => (int)($gr['SortOrder'] ?? 0),
+                    ':t' => (string)($gr['CreatedAt'] ?? $now),
+                ]);
+            }
+        }
+
+        if (stdb_table_exists($src, 'CourseRegistrations')) {
+            $grpCodeToId = [];
+            foreach ($dst->query('SELECT id, group_code, group_name FROM subject_groups')->fetchAll() as $g) {
+                $grpCodeToId[mb_strtolower(trim((string)$g['group_name']), 'UTF-8')] = (int)$g['id'];
+            }
+            $upCr = $dst->prepare('
+                INSERT INTO course_registrations
+                    (semester, academic_year, class_level, room, subject_code, subject_name, group_id, group_name, subject_type, credits, teacher_code, teacher_name, classroom, created_at)
+                VALUES (:s, :y, :lv, :rm, :sc, :sn, :gid, :gn, :st, :cr, \'\', :tn, :cl, :dt)
+                ON CONFLICT(semester, academic_year, class_level, room, subject_code) DO UPDATE SET
+                    subject_name = excluded.subject_name,
+                    group_id     = excluded.group_id,
+                    group_name   = excluded.group_name,
+                    subject_type = excluded.subject_type,
+                    credits      = excluded.credits,
+                    teacher_name = excluded.teacher_name,
+                    classroom    = excluded.classroom
+            ');
+            foreach ($src->query('SELECT * FROM CourseRegistrations')->fetchAll() as $cr) {
+                $gn  = trim((string)($cr['GroupName'] ?? ''));
+                $gid = $gn !== '' ? ($grpCodeToId[mb_strtolower($gn, 'UTF-8')] ?? 0) : 0;
+                $upCr->execute([
+                    ':s'   => (string)($cr['Semester'] ?? '1'),
+                    ':y'   => (string)($cr['AcademicYear'] ?? ''),
+                    ':lv'  => (string)($cr['ClassLevel'] ?? ''),
+                    ':rm'  => (string)($cr['Room'] ?? ''),
+                    ':sc'  => (string)($cr['SubjectCode'] ?? ''),
+                    ':sn'  => (string)($cr['SubjectName'] ?? ''),
+                    ':gid' => $gid,
+                    ':gn'  => $gn,
+                    ':st'  => (string)($cr['SubjectType'] ?? 'พื้นฐาน'),
+                    ':cr'  => (float)($cr['Credits'] ?? 1.0),
+                    ':tn'  => (string)($cr['TeacherName'] ?? ''),
+                    ':cl'  => (string)($cr['Classroom'] ?? ''),
+                    ':dt'  => (string)($cr['CreatedAt'] ?? $now),
+                ]);
+            }
+        }
+
         if (stdb_table_exists($src, 'Announcements')) {
             $chkAnn = $dst->prepare('SELECT id FROM announcements WHERE title = :t AND created_at = :dt LIMIT 1');
             $insAnn = $dst->prepare('

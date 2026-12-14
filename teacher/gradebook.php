@@ -4,10 +4,11 @@ require_once dirname(__DIR__) . '/includes/spreadsheet.php';
 
 $teacher  = require_teacher('../');
 $pdo      = db();
-$assigned = get_teacher_assigned_subjects((string)$teacher['teacher_code']);
+$assigned = get_teacher_teaching_courses((string)$teacher['teacher_code']);
 
 $esId          = isset($_GET['es_id']) ? (int)$_GET['es_id'] : 0;
-$activeSubject = resolve_teacher_exam_subject($esId, $teacher);
+$regId         = isset($_GET['reg_id']) ? (int)$_GET['reg_id'] : 0;
+$activeSubject = resolve_teacher_teaching_course($esId, $regId, $teacher);
 
 if (!$activeSubject) {
     set_flash('warning', 'ยังไม่มีรายวิชาที่ได้รับมอบหมายให้คุณ กรุณาติดต่อฝ่ายวิชาการ');
@@ -20,7 +21,8 @@ $subjectName = (string)$activeSubject['subject_name'];
 $classLevel  = (string)$activeSubject['class_level'];
 $semester    = (string)($activeSubject['semester'] ?: '1');
 $acadYear    = (string)($activeSubject['academic_year'] ?: ((int)date('Y') + 543));
-$roomFilter  = trim((string)($_GET['room'] ?? ''));
+$roomFilter  = trim((string)($_GET['room'] ?? ($activeSubject['room'] ?? '')));
+$initCredits = max(0.5, (float)($activeSubject['credits'] ?? 1.0));
 $now         = date('Y-m-d H:i:s');
 
 // โหลดหรือสร้างโครงสร้างคะแนน (grade_structures) ของรายวิชานี้
@@ -31,11 +33,12 @@ $structure = $stStmt->fetch();
 if (!$structure) {
     $insSt = $pdo->prepare('
         INSERT INTO grade_structures (semester, academic_year, subject_code, subject_name, class_level, teacher_code, teacher_name, credits, w_collect1, w_midterm, w_collect2, w_final, updated_at)
-        VALUES (:s, :y, :sc, :sn, :lv, :tc, :tn, 1.0, 20, 20, 30, 30, :t)
+        VALUES (:s, :y, :sc, :sn, :lv, :tc, :tn, :cr, 20, 20, 30, 30, :t)
     ');
     $insSt->execute([
         ':s'  => $semester, ':y' => $acadYear, ':sc' => $subjectCode, ':sn' => $subjectName,
-        ':lv' => $classLevel, ':tc' => (string)$teacher['teacher_code'], ':tn' => (string)$teacher['full_name'], ':t' => $now,
+        ':lv' => $classLevel, ':tc' => (string)$teacher['teacher_code'], ':tn' => (string)$teacher['full_name'],
+        ':cr' => $initCredits, ':t' => $now,
     ]);
     $stStmt->execute([':s' => $semester, ':y' => $acadYear, ':sc' => $subjectCode, ':lv' => $classLevel]);
     $structure = $stStmt->fetch();

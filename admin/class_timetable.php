@@ -157,7 +157,24 @@ foreach ($ttStmt->fetchAll() as $row) {
     $grid[(int)$row['day_of_week']][(int)$row['period_no']] = $row;
 }
 
-$subjectsAll = $pdo->query('SELECT subject_code, subject_name, class_level FROM subjects ORDER BY subject_code ASC')->fetchAll();
+$regRoomStmt = $pdo->prepare("
+    SELECT cr.*, COALESCE(NULLIF(cr.group_name, ''), sg.group_name, 'ไม่ระบุกลุ่มสาระ') AS disp_group,
+           COALESCE(sg.sort_order, 99) AS g_sort
+    FROM course_registrations cr
+    LEFT JOIN subject_groups sg ON sg.id = cr.group_id
+    WHERE cr.semester = :s AND cr.academic_year = :y AND cr.class_level = :lv
+      AND (cr.room = :rm OR cr.room = '')
+    ORDER BY g_sort ASC, cr.subject_code ASC
+");
+$regRoomStmt->execute([':s' => $semester, ':y' => $acadYear, ':lv' => $level, ':rm' => $room]);
+$roomRegistered = $regRoomStmt->fetchAll();
+
+$subjectsAll = $pdo->query("
+    SELECT s.subject_code, s.subject_name, s.class_level, COALESCE(sg.group_name, '') AS group_name
+    FROM subjects s
+    LEFT JOIN subject_groups sg ON sg.id = s.group_id
+    ORDER BY COALESCE(sg.sort_order, 99), s.subject_code ASC
+")->fetchAll();
 $teachersAll = $pdo->query("SELECT teacher_code, TRIM(first_name || ' ' || last_name) AS full_name FROM teachers WHERE is_active = 1 ORDER BY teacher_code ASC")->fetchAll();
 
 render_admin_layout_start('จัดตารางเรียน / ตารางสอน (จ.–ศ.)', 'class_timetable');
@@ -180,6 +197,9 @@ render_admin_layout_start('จัดตารางเรียน / ตาร�
             <button type="submit" class="btn btn-secondary btn-sm">แสดงตาราง</button>
         </form>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <a href="course_registration.php?semester=<?= rawurlencode($semester) ?>&year=<?= rawurlencode($acadYear) ?>&level=<?= rawurlencode($level) ?>&room=<?= rawurlencode($room) ?>" class="btn btn-secondary btn-sm">
+                <?= svg_icon('clipboard', 14) ?> ลงทะเบียนวิชาห้องนี้ (<?= count($roomRegistered) ?>)
+            </a>
             <button type="button" class="btn btn-secondary btn-sm" onclick="togglePeriodConfig()">
                 <?= svg_icon('settings', 14) ?> ตั้งเวลาคาบเรียน (<?= $maxPeriod ?> คาบ · เริ่ม <?= e($periods[1][0]) ?> น.)
             </button>
@@ -323,11 +343,26 @@ render_admin_layout_start('จัดตารางเรียน / ตาร�
                     <label class="form-label">เลือกรายวิชาจากทะเบียน</label>
                     <select id="ttSubjPick" class="form-control">
                         <option value="">-- เลือกวิชาหรือพิมพ์เอง --</option>
-                        <?php foreach ($subjectsAll as $sb): ?>
-                            <option value="<?= e($sb['subject_code']) ?>" data-name="<?= e($sb['subject_name']) ?>">
-                                <?= e($sb['subject_code']) ?> <?= e($sb['subject_name']) ?>
-                            </option>
-                        <?php endforeach; ?>
+                        <?php if (!empty($roomRegistered)): ?>
+                            <optgroup label="รายวิชาที่ลงทะเบียนเรียนของชั้น <?= e($level) ?>/<?= e($room) ?> (เติมครูและห้องอัตโนมัติ)">
+                                <?php foreach ($roomRegistered as $rr): ?>
+                                    <option value="<?= e($rr['subject_code']) ?>"
+                                            data-name="<?= e($rr['subject_name']) ?>"
+                                            data-tcode="<?= e($rr['teacher_code']) ?>"
+                                            data-tname="<?= e($rr['teacher_name']) ?>"
+                                            data-classroom="<?= e($rr['classroom']) ?>">
+                                        [<?= e($rr['disp_group']) ?>] <?= e($rr['subject_code']) ?> <?= e($rr['subject_name']) ?><?= $rr['teacher_name'] !== '' ? ' · ' . e($rr['teacher_name']) : '' ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </optgroup>
+                        <?php endif; ?>
+                        <optgroup label="รายวิชาทั้งหมดในคลัง">
+                            <?php foreach ($subjectsAll as $sb): ?>
+                                <option value="<?= e($sb['subject_code']) ?>" data-name="<?= e($sb['subject_name']) ?>">
+                                    <?= e($sb['subject_code']) ?> <?= e($sb['subject_name']) ?><?= $sb['group_name'] !== '' ? ' (' . e($sb['group_name']) . ')' : '' ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </optgroup>
                     </select>
                 </div>
                 <div class="form-group" style="margin:0;">
@@ -444,6 +479,16 @@ render_admin_layout_start('จัดตารางเรียน / ตาร�
             if (!opt || !opt.value) return;
             document.getElementById('ttSubjCode').value = opt.value;
             document.getElementById('ttSubjName').value = opt.getAttribute('data-name') || '';
+            var tCode = opt.getAttribute('data-tcode') || '';
+            var tName = opt.getAttribute('data-tname') || '';
+            var cRoom = opt.getAttribute('data-classroom') || '';
+            if (tCode && selTea) {
+                selTea.value = tCode;
+                document.getElementById('ttTeacherName').value = tName;
+            }
+            if (cRoom) {
+                document.getElementById('ttClassroom').value = cRoom;
+            }
         });
     }
     if (selPer) {

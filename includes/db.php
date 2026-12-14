@@ -115,7 +115,7 @@ function db(bool $closeConnection = false): ?PDO
     $pdo->exec('PRAGMA foreign_keys = ON;');
 
     // Run schema migration ONLY when schema version changes (avoids write-locks on every read request!)
-    $targetVersion = 6;
+    $targetVersion = 7;
     $curVersion = (int)$pdo->query('PRAGMA user_version;')->fetchColumn();
     if ($curVersion < $targetVersion) {
         init_portal_schema($pdo);
@@ -232,12 +232,45 @@ function init_portal_schema(PDO $pdo): void
         CREATE INDEX IF NOT EXISTS idx_eval_project_subject ON teacher_evaluations(portal_project_id, subject_code);
         CREATE INDEX IF NOT EXISTS idx_eval_student ON teacher_evaluations(student_id);
 
+        CREATE TABLE IF NOT EXISTS subject_groups (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            group_code TEXT NOT NULL UNIQUE,
+            group_name TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS subjects (
             subject_code TEXT PRIMARY KEY,
             subject_name TEXT NOT NULL,
             class_level TEXT NOT NULL DEFAULT '',
+            group_id INTEGER NOT NULL DEFAULT 0,
+            subject_type TEXT NOT NULL DEFAULT 'พื้นฐาน',
+            credits REAL NOT NULL DEFAULT 1.0,
             created_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS course_registrations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            semester TEXT NOT NULL DEFAULT '1',
+            academic_year TEXT NOT NULL DEFAULT '',
+            class_level TEXT NOT NULL,
+            room TEXT NOT NULL DEFAULT '',
+            subject_code TEXT NOT NULL,
+            subject_name TEXT NOT NULL DEFAULT '',
+            group_id INTEGER NOT NULL DEFAULT 0,
+            group_name TEXT NOT NULL DEFAULT '',
+            subject_type TEXT NOT NULL DEFAULT 'พื้นฐาน',
+            credits REAL NOT NULL DEFAULT 1.0,
+            teacher_code TEXT NOT NULL DEFAULT '',
+            teacher_name TEXT NOT NULL DEFAULT '',
+            classroom TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            UNIQUE(semester, academic_year, class_level, room, subject_code)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_creg_class ON course_registrations(semester, academic_year, class_level, room);
+        CREATE INDEX IF NOT EXISTS idx_creg_teacher ON course_registrations(semester, academic_year, teacher_code);
 
         CREATE TABLE IF NOT EXISTS teachers (
             teacher_code TEXT PRIMARY KEY,
@@ -463,6 +496,58 @@ function init_portal_schema(PDO $pdo): void
         $pdo->exec("ALTER TABLE exam_subjects ADD COLUMN teacher_code TEXT NOT NULL DEFAULT ''");
     }
 
+    // Ensure subject_groups metadata columns exist on subjects table for v2.3+
+    $subCols = [];
+    foreach ($pdo->query('PRAGMA table_info(subjects)')->fetchAll() as $col) {
+        $subCols[strtolower((string)$col['name'])] = true;
+    }
+    if (!isset($subCols['group_id'])) {
+        $pdo->exec("ALTER TABLE subjects ADD COLUMN group_id INTEGER NOT NULL DEFAULT 0");
+    }
+    if (!isset($subCols['subject_type'])) {
+        $pdo->exec("ALTER TABLE subjects ADD COLUMN subject_type TEXT NOT NULL DEFAULT 'พื้นฐาน'");
+    }
+    if (!isset($subCols['credits'])) {
+        $pdo->exec("ALTER TABLE subjects ADD COLUMN credits REAL NOT NULL DEFAULT 1.0");
+    }
+
+    // Seed 8 official OBEC Learning Areas + Activities if subject_groups is empty
+    $grpCount = (int)$pdo->query('SELECT COUNT(*) FROM subject_groups')->fetchColumn();
+    if ($grpCount === 0) {
+        $nowSeed = date('Y-m-d H:i:s');
+        $defaultGroups = [
+            ['01', 'ภาษาไทย', 1],
+            ['02', 'คณิตศาสตร์', 2],
+            ['03', 'วิทยาศาสตร์และเทคโนโลยี', 3],
+            ['04', 'สังคมศึกษา ศาสนา และวัฒนธรรม', 4],
+            ['05', 'สุขศึกษาและพลศึกษา', 5],
+            ['06', 'ศิลปะ', 6],
+            ['07', 'การงานอาชีพ', 7],
+            ['08', 'ภาษาต่างประเทศ', 8],
+            ['09', 'กิจกรรมพัฒนาผู้เรียน / อื่นๆ', 9],
+        ];
+        $insGrp = $pdo->prepare('INSERT OR IGNORE INTO subject_groups (group_code, group_name, sort_order, created_at) VALUES (:c, :n, :o, :t)');
+        foreach ($defaultGroups as $dg) {
+            $insGrp->execute([':c' => $dg[0], ':n' => $dg[1], ':o' => $dg[2], ':t' => $nowSeed]);
+        }
+    }
+
+    // Auto-classify legacy subjects with group_id = 0 by standard Thai subject code prefix
+    $unassignedSubs = $pdo->query("SELECT subject_code FROM subjects WHERE group_id = 0")->fetchAll(PDO::FETCH_COLUMN);
+    if (!empty($unassignedSubs)) {
+        $codeToId = [];
+        foreach ($pdo->query('SELECT id, group_code FROM subject_groups')->fetchAll() as $gr) {
+            $codeToId[(string)$gr['group_code']] = (int)$gr['id'];
+        }
+        $updSub = $pdo->prepare('UPDATE subjects SET group_id = :gid WHERE subject_code = :sc');
+        foreach ($unassignedSubs as $sc) {
+            $gid = guess_subject_group_id_by_code((string)$sc, $codeToId);
+            if ($gid > 0) {
+                $updSub->execute([':gid' => $gid, ':sc' => (string)$sc]);
+            }
+        }
+    }
+
     // Seed default settings if missing
     $stmt = $pdo->prepare('INSERT OR IGNORE INTO settings (setting_key, setting_value) VALUES (:k, :v)');
     foreach (default_portal_settings() as $k => $v) {
@@ -514,5 +599,45 @@ function portal_has_admin(): bool
 {
     $count = (int)db()->query('SELECT COUNT(*) FROM admins')->fetchColumn();
     return $count > 0;
+}
+
+/**
+ * Guess official Thai OBEC subject group ID from subject_code Thai prefix (ท/ค/ว/ส/พ/ศ/ง/อ/จ/ฝ/ญ/ก)
+ */
+function guess_subject_group_id_by_code(string $subjectCode, array $groupCodeToId): int
+{
+    $sc = trim($subjectCode);
+    if ($sc === '') {
+        return 0;
+    }
+    $first = function_exists('mb_substr') ? mb_substr($sc, 0, 1, 'UTF-8') : substr($sc, 0, 1);
+    $prefixMap = [
+        'ท' => '01',
+        'ค' => '02',
+        'ว' => '03',
+        'ส' => '04',
+        'พ' => '05',
+        'ศ' => '06',
+        'ง' => '07',
+        'อ' => '08',
+        'จ' => '08',
+        'ฝ' => '08',
+        'ญ' => '08',
+        'ก' => '09',
+    ];
+    if (isset($prefixMap[$first]) && isset($groupCodeToId[$prefixMap[$first]])) {
+        return (int)$groupCodeToId[$prefixMap[$first]];
+    }
+    return 0;
+}
+
+function get_all_subject_groups(): array
+{
+    return db()->query('
+        SELECT sg.*,
+               (SELECT COUNT(*) FROM subjects s WHERE s.group_id = sg.id) AS subject_count
+        FROM subject_groups sg
+        ORDER BY sg.sort_order ASC, sg.group_code ASC, sg.id ASC
+    ')->fetchAll();
 }
 

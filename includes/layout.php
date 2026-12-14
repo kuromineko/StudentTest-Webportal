@@ -226,12 +226,13 @@ function render_admin_layout_start(string $pageTitle, string $activeMenu): void
             <?php
             $adminGroups = [
                 [
-                    'title' => 'หมวด 1 : ข้อมูลพื้นฐาน & ประกาศ',
+                    'title' => 'หมวด 1 : ข้อมูลพื้นฐาน & ลงทะเบียนเรียน',
                     'icon'  => 'users',
-                    'keys'  => ['master_data', 'announcements'],
+                    'keys'  => ['master_data', 'course_registration', 'announcements'],
                     'items' => [
-                        ['key' => 'master_data',   'href' => 'master_data.php',   'icon' => 'users',     'label' => 'ทะเบียนวิชา / ครู / นักเรียน'],
-                        ['key' => 'announcements', 'href' => 'announcements.php', 'icon' => 'megaphone', 'label' => 'ประกาศข่าวสาร & แจ้งเตือน'],
+                        ['key' => 'master_data',         'href' => 'master_data.php',         'icon' => 'users',     'label' => 'กลุ่มสาระ / วิชา / ครู / นร.'],
+                        ['key' => 'course_registration', 'href' => 'course_registration.php', 'icon' => 'clipboard', 'label' => 'ลงทะเบียนเรียนรายห้อง'],
+                        ['key' => 'announcements',       'href' => 'announcements.php',       'icon' => 'megaphone', 'label' => 'ประกาศข่าวสาร & แจ้งเตือน'],
                     ],
                 ],
                 [

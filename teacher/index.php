@@ -1,9 +1,10 @@
 <?php
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 
-$teacher  = require_teacher('../');
-$pdo      = db();
-$assigned = get_teacher_assigned_subjects((string)$teacher['teacher_code']);
+$teacher    = require_teacher('../');
+$pdo        = db();
+$assigned   = get_teacher_assigned_subjects((string)$teacher['teacher_code']);
+$regCourses = get_teacher_registered_courses((string)$teacher['teacher_code']);
 
 // โหลดตารางสอบที่เกี่ยวข้องกับรายวิชาที่สอนหรือที่ได้รับมอบหมายให้คุมสอบ
 $teacherSchedules = [];
@@ -112,6 +113,63 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
                 <div style="font-size:13.5px; color:var(--text-muted); margin-top:3px;"><?= e(truncate_text((string)$nt['content'], 160, '...')) ?></div>
             </div>
         <?php endforeach; ?>
+    </div>
+</div>
+<?php endif; ?>
+
+<?php if (!empty($regCourses)): ?>
+<div class="card" style="margin-bottom:20px;">
+    <div class="card-header">
+        <h2><?= svg_icon('book', 19) ?> รายวิชาและห้องเรียนที่ได้รับมอบหมายสอน (จากทะเบียนลงทะเบียนเรียน · <?= count($regCourses) ?> รายการ)</h2>
+    </div>
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th style="width:180px;">กลุ่มสาระการเรียนรู้</th>
+                    <th>รายวิชา / ภาคเรียน</th>
+                    <th class="text-center" style="width:120px;">ชั้น / ห้องเรียน</th>
+                    <th class="text-center" style="width:90px;">หน่วยกิต</th>
+                    <th class="text-center">เครื่องมือการสอน (เช็คชื่อ / ปพ.5 / รายชื่อ)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php foreach ($regCourses as $rc): ?>
+                    <?php
+                    $rcId  = (int)$rc['id'];
+                    $rcRmQ = (string)$rc['room'] !== '' ? '&room=' . rawurlencode((string)$rc['room']) : '';
+                    ?>
+                    <tr>
+                        <td><span class="badge badge-fair" style="white-space:normal; text-align:left;"><?= e($rc['display_group_name']) ?></span></td>
+                        <td>
+                            <strong><?= e($rc['subject_code']) ?></strong> — <?= e($rc['subject_name']) ?>
+                            <div style="font-size:12px; color:var(--text-muted);">
+                                ภาคเรียน <?= e($rc['semester']) ?>/<?= e($rc['academic_year']) ?> · <?= e($rc['subject_type'] ?: 'พื้นฐาน') ?>
+                                <?= (string)$rc['classroom'] !== '' ? ' · ' . e($rc['classroom']) : '' ?>
+                            </div>
+                        </td>
+                        <td class="text-center">
+                            <strong><?= e($rc['class_level']) ?><?= (string)$rc['room'] !== '' ? '/' . e($rc['room']) : ' (ทุกห้อง)' ?></strong>
+                            <div style="font-size:11.5px; color:var(--text-muted);"><?= (int)$rc['target_students'] ?> คน</div>
+                        </td>
+                        <td class="text-center"><strong><?= e(format_score_num((float)$rc['credits'])) ?></strong></td>
+                        <td class="text-center">
+                            <div style="display:inline-flex; gap:6px; flex-wrap:wrap; justify-content:center;">
+                                <a href="attendance.php?reg_id=<?= $rcId . $rcRmQ ?>" class="btn btn-secondary btn-sm">
+                                    <?= svg_icon('check_circle', 13) ?> เช็คชื่อ
+                                </a>
+                                <a href="gradebook.php?reg_id=<?= $rcId . $rcRmQ ?>" class="btn btn-primary btn-sm">
+                                    <?= svg_icon('grade', 13) ?> สมุดเกรด ปพ.5
+                                </a>
+                                <a href="roster_print.php?reg_id=<?= $rcId . $rcRmQ ?>" target="_blank" class="btn btn-secondary btn-sm">
+                                    <?= svg_icon('list', 13) ?> พิมพ์รายชื่อ
+                                </a>
+                            </div>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
     </div>
 </div>
 <?php endif; ?>
