@@ -58,7 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $saved = 0;
             foreach ($statuses as $sid => $stVal) {
                 $sidStr = trim((string)$sid);
-                $stStr  = in_array((string)$stVal, ['present', 'late', 'leave', 'absent'], true) ? (string)$stVal : 'present';
+                $stStr  = in_array((string)$stVal, ['present', 'late', 'leave', 'absent', 'truant'], true) ? (string)$stVal : 'present';
                 $ntStr  = trim((string)($notes[$sid] ?? ''));
                 $upsert->execute([
                     ':sc'  => $subjectCode,
@@ -113,7 +113,8 @@ $sumStmt = $pdo->prepare("
            SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) AS c_present,
            SUM(CASE WHEN status = 'late' THEN 1 ELSE 0 END) AS c_late,
            SUM(CASE WHEN status = 'leave' THEN 1 ELSE 0 END) AS c_leave,
-           SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS c_absent
+           SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS c_absent,
+           SUM(CASE WHEN status = 'truant' THEN 1 ELSE 0 END) AS c_truant
     FROM attendance_records
     WHERE subject_code = :sc
     GROUP BY student_id
@@ -134,7 +135,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'xlsx') {
     $seq = 1;
     foreach ($students as $st) {
         $sid = (string)$st['student_id'];
-        $sm  = $sumMap[$sid] ?? ['total_sessions' => 0, 'c_present' => 0, 'c_late' => 0, 'c_leave' => 0, 'c_absent' => 0];
+        $sm  = $sumMap[$sid] ?? ['total_sessions' => 0, 'c_present' => 0, 'c_late' => 0, 'c_leave' => 0, 'c_absent' => 0, 'c_truant' => 0];
         $tot = (int)$sm['total_sessions'];
         $att = (int)$sm['c_present'] + (int)$sm['c_late'];
         $pct = $tot > 0 ? round(($att / $tot) * 100, 1) : 100.0;
@@ -148,6 +149,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'xlsx') {
             (string)$sm['c_late'],
             (string)$sm['c_leave'],
             (string)$sm['c_absent'],
+            (string)($sm['c_truant'] ?? 0),
             $tot > 0 ? ($pct . '%') : '-',
             ($tot > 0 && $pct < 80.0) ? 'เสี่ยง มส. (<80%)' : 'มีสิทธิ์สอบ',
         ];
@@ -155,9 +157,9 @@ if (isset($_GET['export']) && $_GET['export'] === 'xlsx') {
     $safeCode = preg_replace('/[^a-zA-Z0-9_\-]/', '_', $subjectCode);
     StSpreadsheet::downloadXlsx('attendance_' . $safeCode . '_' . date('Ymd') . '.xlsx', [[
         'name'    => 'Attendance_' . $subjectCode,
-        'headers' => ['ที่', 'รหัสนักเรียน', 'ชื่อ - นามสกุล', 'ชั้น/ห้อง', 'รวมคาบ', 'มา', 'สาย', 'ลา', 'ขาด', 'ร้อยละเข้าเรียน', 'สิทธิ์สอบ (≥80%)'],
+        'headers' => ['ที่', 'รหัสนักเรียน', 'ชื่อ - นามสกุล', 'ชั้น/ห้อง', 'รวมคาบ', 'มา', 'สาย', 'ลา', 'ขาด', 'หนีเรียน', 'ร้อยละเข้าเรียน', 'สิทธิ์สอบ (≥80%)'],
         'rows'    => $xlRows,
-        'widths'  => [7, 15, 30, 11, 10, 8, 8, 8, 8, 15, 18],
+        'widths'  => [7, 15, 30, 11, 10, 8, 8, 8, 8, 10, 15, 18],
     ]]);
 }
 
@@ -222,8 +224,8 @@ render_teacher_layout_start('เช็คชื่อและบันทึก
                         <th style="width:105px;">รหัส</th>
                         <th>ชื่อ - นามสกุล</th>
                         <th class="text-center" style="width:75px;">ห้อง</th>
-                        <th class="text-center" style="width:310px;">สถานะการเข้าเรียน (คาบที่ <?= $periodNo ?>)</th>
-                        <th class="text-center" style="width:165px;">สะสม (มา/สาย/ลา/ขาด)</th>
+                        <th class="text-center" style="width:360px;">สถานะการเข้าเรียน (คาบที่ <?= $periodNo ?>)</th>
+                        <th class="text-center" style="width:185px;">สะสม (มา/สาย/ลา/ขาด/หนี)</th>
                         <th style="width:155px;">หมายเหตุ</th>
                     </tr>
                 </thead>
@@ -236,7 +238,7 @@ render_teacher_layout_start('เช็คชื่อและบันทึก
                             $sid    = (string)$st['student_id'];
                             $curSt  = (string)($dayMap[$sid]['status'] ?? 'present');
                             $curNt  = (string)($dayMap[$sid]['note'] ?? '');
-                            $sm     = $sumMap[$sid] ?? ['total_sessions' => 0, 'c_present' => 0, 'c_late' => 0, 'c_leave' => 0, 'c_absent' => 0];
+                            $sm     = $sumMap[$sid] ?? ['total_sessions' => 0, 'c_present' => 0, 'c_late' => 0, 'c_leave' => 0, 'c_absent' => 0, 'c_truant' => 0];
                             $totS   = (int)$sm['total_sessions'];
                             $pctS   = $totS > 0 ? round((((int)$sm['c_present'] + (int)$sm['c_late']) / $totS) * 100, 1) : 100.0;
                             $riskMs = ($totS > 0 && $pctS < 80.0);
@@ -265,6 +267,9 @@ render_teacher_layout_start('เช็คชื่อและบันทึก
                                         <label style="cursor:pointer; color:#DC2626; font-weight:700;">
                                             <input type="radio" class="att-radio" name="status[<?= e($sid) ?>]" value="absent" <?= $curSt === 'absent' ? 'checked' : '' ?>> ขาด
                                         </label>
+                                        <label style="cursor:pointer; color:#7F1D1D; font-weight:700; background:#FEF2F2; padding:1px 6px; border-radius:999px; border:1px solid #FCA5A5;">
+                                            <input type="radio" class="att-radio" name="status[<?= e($sid) ?>]" value="truant" <?= $curSt === 'truant' ? 'checked' : '' ?>> หนีเรียน
+                                        </label>
                                     </div>
                                 </td>
                                 <td class="text-center" style="font-size:12.5px;">
@@ -272,7 +277,8 @@ render_teacher_layout_start('เช็คชื่อและบันทึก
                                         <span style="color:#15803D;"><?= (int)$sm['c_present'] ?></span> /
                                         <span style="color:#B45309;"><?= (int)$sm['c_late'] ?></span> /
                                         <span style="color:#0369A1;"><?= (int)$sm['c_leave'] ?></span> /
-                                        <span style="color:#DC2626; font-weight:700;"><?= (int)$sm['c_absent'] ?></span>
+                                        <span style="color:#DC2626; font-weight:700;"><?= (int)$sm['c_absent'] ?></span> /
+                                        <span style="color:#7F1D1D; font-weight:800;"><?= (int)($sm['c_truant'] ?? 0) ?></span>
                                         <strong style="margin-left:4px;">(<?= $pctS ?>%)</strong>
                                     <?php else: ?>
                                         <span style="color:var(--text-muted);">ยังไม่เช็ค</span>

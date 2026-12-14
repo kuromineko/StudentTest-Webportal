@@ -130,6 +130,14 @@ if (!empty($myHomerooms)) {
     }
 }
 
+// สิทธิ์ฝ่ายกิจการนักเรียน / ฝ่ายปกครอง (แสดงแถบทางลัดและเคสส่งต่อทันทีเมื่อเข้าสู่ระบบ)
+$mySaRole = get_teacher_student_affairs_role($tCodeNow);
+$saDeptName = student_affairs_dept_name();
+$saReferredCnt = 0;
+if ($mySaRole !== null) {
+    $saReferredCnt = (int)$pdo->query("SELECT COUNT(*) FROM student_care_logs WHERE follow_up_status = 'referred'")->fetchColumn();
+}
+
 render_teacher_layout_start('ภาพรวมงานสอนและรายวิชาที่รับผิดชอบ', 'dashboard');
 ?>
 
@@ -298,6 +306,24 @@ render_teacher_layout_start('ภาพรวมงานสอนและรา
                 <?php endif; ?>
             </div>
         <?php endforeach; ?>
+    </div>
+</div>
+<?php endif; ?>
+
+<?php if ($mySaRole !== null): ?>
+<div class="card" style="margin-bottom:20px; border-left:4px solid var(--primary);">
+    <div class="card-header">
+        <h2>
+            <?= svg_icon('shield', 19) ?>
+            งาน<?= e($saDeptName) ?> (<?= e($mySaRole['role_title'] ?: 'ครูประจำฝ่าย') ?>)
+            <?php if ($saReferredCnt > 0): ?>
+                <span class="badge badge-improve" style="margin-left:6px;">เคสส่งต่อรอดำเนินการ <?= number_format($saReferredCnt) ?> เคส</span>
+            <?php endif; ?>
+        </h2>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <a href="student_affairs.php" class="btn btn-primary btn-sm"><?= svg_icon('shield', 14) ?> เปิดศูนย์<?= e($saDeptName) ?></a>
+            <a href="discipline_rules.php" class="btn btn-secondary btn-sm"><?= svg_icon('settings', 14) ?> เกณฑ์หักคะแนนเช็คชื่อ &amp; กฎระเบียบ</a>
+        </div>
     </div>
 </div>
 <?php endif; ?>

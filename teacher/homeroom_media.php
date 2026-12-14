@@ -56,3 +56,4 @@ header('X-Content-Type-Options: nosniff');
 header('Cache-Control: private, max-age=3600');
 readfile($fullPath);
 exit;
+

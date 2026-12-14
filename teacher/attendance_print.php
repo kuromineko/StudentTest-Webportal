@@ -35,7 +35,8 @@ $sumStmt = $pdo->prepare("
            SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) AS c_present,
            SUM(CASE WHEN status = 'late' THEN 1 ELSE 0 END) AS c_late,
            SUM(CASE WHEN status = 'leave' THEN 1 ELSE 0 END) AS c_leave,
-           SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS c_absent
+           SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS c_absent,
+           SUM(CASE WHEN status = 'truant' THEN 1 ELSE 0 END) AS c_truant
     FROM attendance_records
     WHERE subject_code = :sc
     GROUP BY student_id
@@ -131,15 +132,16 @@ $printedAt   = date('Y-m-d H:i:s');
         <table class="att-table">
             <thead>
                 <tr>
-                    <th style="width:6%;">ที่</th>
-                    <th style="width:13%;">รหัสนักเรียน</th>
-                    <th style="width:30%;">ชื่อ - นามสกุล</th>
+                    <th style="width:5%;">ที่</th>
+                    <th style="width:12%;">รหัสนักเรียน</th>
+                    <th style="width:27%;">ชื่อ - นามสกุล</th>
                     <th style="width:9%;">ชั้น/ห้อง</th>
-                    <th style="width:7%;">รวม</th>
+                    <th style="width:6%;">รวม</th>
                     <th style="width:6%;">มา</th>
                     <th style="width:6%;">สาย</th>
                     <th style="width:6%;">ลา</th>
                     <th style="width:6%;">ขาด</th>
+                    <th style="width:6%;">หนี</th>
                     <th style="width:11%;">เวลาเรียน (%)</th>
                 </tr>
             </thead>
@@ -147,7 +149,7 @@ $printedAt   = date('Y-m-d H:i:s');
                 <?php foreach ($students as $i => $st): ?>
                     <?php
                     $sid = (string)$st['student_id'];
-                    $sm  = $sumMap[$sid] ?? ['total_sessions' => 0, 'c_present' => 0, 'c_late' => 0, 'c_leave' => 0, 'c_absent' => 0];
+                    $sm  = $sumMap[$sid] ?? ['total_sessions' => 0, 'c_present' => 0, 'c_late' => 0, 'c_leave' => 0, 'c_absent' => 0, 'c_truant' => 0];
                     $tot = (int)$sm['total_sessions'];
                     $att = (int)$sm['c_present'] + (int)$sm['c_late'];
                     $pct = $tot > 0 ? round(($att / $tot) * 100, 1) : null;
@@ -162,6 +164,7 @@ $printedAt   = date('Y-m-d H:i:s');
                         <td class="tc"><?= (int)$sm['c_late'] ?></td>
                         <td class="tc"><?= (int)$sm['c_leave'] ?></td>
                         <td class="tc"><?= (int)$sm['c_absent'] ?></td>
+                        <td class="tc" style="<?= (int)($sm['c_truant'] ?? 0) > 0 ? 'color:#B91C1C; font-weight:700;' : '' ?>"><?= (int)($sm['c_truant'] ?? 0) ?></td>
                         <td class="tc">
                             <?php if ($pct !== null): ?>
                                 <strong><?= number_format($pct, 1) ?>%</strong><?= $pct < 80.0 ? ' (มส.)' : '' ?>

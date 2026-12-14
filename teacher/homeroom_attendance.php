@@ -75,7 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $statuses   = $_POST['status'] ?? [];
         $notes      = $_POST['note'] ?? [];
-        $validStats = ['present', 'late', 'sick', 'leave', 'absent'];
+        $validStats = ['present', 'late', 'sick', 'leave', 'absent', 'truant'];
         $now        = date('Y-m-d H:i:s');
 
         $up = $pdo->prepare('
@@ -159,7 +159,8 @@ $histStmt = $pdo->prepare("
            SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) AS c_present,
            SUM(CASE WHEN status = 'late' THEN 1 ELSE 0 END) AS c_late,
            SUM(CASE WHEN status IN ('sick','leave') THEN 1 ELSE 0 END) AS c_leave,
-           SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS c_absent
+           SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS c_absent,
+           SUM(CASE WHEN status = 'truant' THEN 1 ELSE 0 END) AS c_truant
     FROM homeroom_attendance
     WHERE class_level = :lv AND room = :rm AND semester = :s AND academic_year = :y
     GROUP BY attend_date, session_type
@@ -186,6 +187,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'xlsx') {
             $stat ? (string)$stat['cnt_sick'] : '0',
             $stat ? (string)$stat['cnt_leave'] : '0',
             $stat ? (string)$stat['cnt_absent'] : '0',
+            $stat ? (string)($stat['cnt_truant'] ?? 0) : '0',
             $stat ? (number_format((float)$stat['pct'], 1) . '%') : '-',
             $prof ? (string)($prof['parent_phone'] ?? '') : '',
         ];
@@ -193,14 +195,14 @@ if (isset($_GET['export']) && $_GET['export'] === 'xlsx') {
     $safeRoom = preg_replace('/[^a-zA-Z0-9_\-]/', '_', $roomLabel);
     StSpreadsheet::downloadXlsx("homeroom_attendance_{$safeRoom}_{$semester}_{$acadYear}.xlsx", [[
         'name'    => 'สรุปเช็คชื่อโฮมรูม',
-        'headers' => ['ที่', 'รหัสนักเรียน', 'ชื่อ - นามสกุล', 'รวมครั้ง', 'มา', 'สาย', 'ลาป่วย', 'ลากิจ', 'ขาด', 'ร้อยละเข้าเรียน', 'เบอร์ผู้ปกครอง'],
+        'headers' => ['ที่', 'รหัสนักเรียน', 'ชื่อ - นามสกุล', 'รวมครั้ง', 'มา', 'สาย', 'ลาป่วย', 'ลากิจ', 'ขาด', 'หนีเรียน', 'ร้อยละเข้าเรียน', 'เบอร์ผู้ปกครอง'],
         'rows'    => $rows,
-        'widths'  => [7, 15, 28, 10, 9, 9, 9, 9, 9, 15, 18],
+        'widths'  => [7, 15, 28, 10, 9, 9, 9, 9, 9, 10, 15, 18],
     ]]);
 }
 
 // สรุปสถิติวันนี้ (หากบันทึกแล้ว)
-$todayPresent = 0; $todayLate = 0; $todayLeave = 0; $todayAbsent = 0;
+$todayPresent = 0; $todayLate = 0; $todayLeave = 0; $todayAbsent = 0; $todayTruant = 0;
 foreach ($students as $st) {
     $sid = (string)$st['student_id'];
     $stt = (string)($dayMap[$sid]['status'] ?? 'present');
@@ -208,7 +210,9 @@ foreach ($students as $st) {
     elseif ($stt === 'late') $todayLate++;
     elseif ($stt === 'sick' || $stt === 'leave') $todayLeave++;
     elseif ($stt === 'absent') $todayAbsent++;
+    elseif ($stt === 'truant') $todayTruant++;
 }
+$condCfg = conduct_config();
 
 $printHref = 'homeroom_attendance_print.php?level=' . rawurlencode($classLevel)
     . '&room=' . rawurlencode($room)
@@ -232,6 +236,7 @@ render_teacher_layout_start("เช็คชื่อโฮมรูม / เข
 .att-pill:has(input:checked).st-sick    { background: #E0F2FE; border-color: #0284C7; color: #075985; }
 .att-pill:has(input:checked).st-leave   { background: #EDE9FE; border-color: #7C3AED; color: #5B21B6; }
 .att-pill:has(input:checked).st-absent  { background: #FEE2E2; border-color: #DC2626; color: #991B1B; }
+.att-pill:has(input:checked).st-truant  { background: #7F1D1D; border-color: #7F1D1D; color: #FFFFFF; }
 </style>
 
 <!-- แถบเลือกห้อง วันที่ รอบเช็คชื่อ และทางลัดพิมพ์/Excel -->
@@ -302,13 +307,26 @@ render_teacher_layout_start("เช็คชื่อโฮมรูม / เข
             <div class="stat-label">ลาป่วย / ลากิจ</div>
         </div>
     </div>
-    <div class="stat-card" style="<?= $todayAbsent > 0 ? 'border-color:#FCA5A5; background:#FEF2F2;' : '' ?>">
-        <div class="stat-icon" style="<?= $todayAbsent > 0 ? 'background:#FEE2E2; color:#B91C1C;' : '' ?>"><?= svg_icon('alert', 24) ?></div>
+    <div class="stat-card" style="<?= ($todayAbsent + $todayTruant) > 0 ? 'border-color:#FCA5A5; background:#FEF2F2;' : '' ?>">
+        <div class="stat-icon" style="<?= ($todayAbsent + $todayTruant) > 0 ? 'background:#FEE2E2; color:#B91C1C;' : '' ?>"><?= svg_icon('alert', 24) ?></div>
         <div>
-            <div class="stat-value" id="cntAbsent" style="<?= $todayAbsent > 0 ? 'color:#B91C1C;' : '' ?>"><?= number_format($todayAbsent) ?></div>
-            <div class="stat-label">ขาดเรียน / ไม่เข้าโฮมรูม</div>
+            <div class="stat-value" id="cntAbsent" style="<?= ($todayAbsent + $todayTruant) > 0 ? 'color:#B91C1C;' : '' ?>"><?= number_format($todayAbsent) ?> / <?= number_format($todayTruant) ?></div>
+            <div class="stat-label">ขาดเรียน / หนีเรียน</div>
         </div>
     </div>
+</div>
+
+<!-- แถบเกณฑ์คะแนนความประพฤติจากการเช็คชื่อ -->
+<div style="margin-bottom:14px; padding:8px 14px; border-radius:8px; background:#F8FAFC; border:1px solid var(--border); font-size:12.5px; color:var(--text-muted); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+    <span>
+        <strong>เกณฑ์คะแนนความประพฤติ (<?= e($condCfg['dept_name']) ?>):</strong>
+        มา <strong><?= (int)$condCfg['att_points']['present'] ?></strong> ·
+        สาย <strong><?= (int)$condCfg['att_points']['late'] ?></strong> ·
+        ลาป่วย <strong><?= (int)$condCfg['att_points']['sick'] ?></strong> ·
+        ลากิจ <strong><?= (int)$condCfg['att_points']['leave'] ?></strong> ·
+        ขาด <strong style="color:#DC2626;"><?= (int)$condCfg['att_points']['absent'] ?></strong> ·
+        หนีเรียน <strong style="color:#7F1D1D;"><?= (int)$condCfg['att_points']['truant'] ?></strong> คะแนน
+    </span>
 </div>
 
 <!-- ตารางเช็คชื่อโฮมรูม -->
@@ -346,7 +364,7 @@ render_teacher_layout_start("เช็คชื่อโฮมรูม / เข
                         <th class="text-center" style="width:46px;">ที่</th>
                         <th style="width:95px;">รหัส</th>
                         <th>ชื่อ - นามสกุล / มาร์คดูแล / เบอร์ผู้ปกครอง</th>
-                        <th class="text-center" style="width:360px;">สถานะการเข้าแถว / โฮมรูม</th>
+                        <th class="text-center" style="width:435px;">สถานะการเข้าแถว / โฮมรูม</th>
                         <th style="width:190px;">หมายเหตุ (เหตุผลลา/ขาด)</th>
                         <th class="text-center" style="width:130px;">สะสมเทอม <?= e($semester) ?></th>
                     </tr>
@@ -406,6 +424,9 @@ render_teacher_layout_start("เช็คชื่อโฮมรูม / เข
                                         <label class="att-pill st-absent">
                                             <input type="radio" name="status[<?= e($sid) ?>]" value="absent" <?= $curSt === 'absent' ? 'checked' : '' ?> onchange="recountHomeroom()"> ขาด
                                         </label>
+                                        <label class="att-pill st-truant">
+                                            <input type="radio" name="status[<?= e($sid) ?>]" value="truant" <?= $curSt === 'truant' ? 'checked' : '' ?> onchange="recountHomeroom()"> หนีเรียน
+                                        </label>
                                     </div>
                                 </td>
                                 <td>
@@ -420,6 +441,9 @@ render_teacher_layout_start("เช็คชื่อโฮมรูม / เข
                                         <div style="font-size:11px; color:var(--text-muted);">
                                             สาย <?= (int)$cSum['cnt_late'] ?> · ลา <?= (int)$cSum['cnt_sick'] + (int)$cSum['cnt_leave'] ?> ·
                                             <span style="<?= (int)$cSum['cnt_absent'] > 0 ? 'color:#B91C1C; font-weight:700;' : '' ?>">ขาด <?= (int)$cSum['cnt_absent'] ?></span>
+                                            <?php if ((int)($cSum['cnt_truant'] ?? 0) > 0): ?>
+                                                · <span style="color:#7F1D1D; font-weight:800;">หนี <?= (int)$cSum['cnt_truant'] ?></span>
+                                            <?php endif; ?>
                                         </div>
                                     <?php else: ?>
                                         <span style="color:var(--text-muted);">ยังไม่เคยเช็ค</span>
@@ -460,12 +484,13 @@ render_teacher_layout_start("เช็คชื่อโฮมรูม / เข
                     <th class="text-center">สาย</th>
                     <th class="text-center">ลา</th>
                     <th class="text-center">ขาด</th>
+                    <th class="text-center">หนีเรียน</th>
                     <th class="text-center" style="width:170px;">จัดการ</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($recentSessions)): ?>
-                    <tr><td colspan="7" class="text-center" style="padding:24px; color:var(--text-muted);">ยังไม่มีประวัติการเช็คชื่อโฮมรูมในภาคเรียนนี้</td></tr>
+                    <tr><td colspan="8" class="text-center" style="padding:24px; color:var(--text-muted);">ยังไม่มีประวัติการเช็คชื่อโฮมรูมในภาคเรียนนี้</td></tr>
                 <?php else: ?>
                     <?php foreach ($recentSessions as $rs): ?>
                         <?php
@@ -480,6 +505,7 @@ render_teacher_layout_start("เช็คชื่อโฮมรูม / เข
                             <td class="text-center"><strong style="color:#B45309;"><?= (int)$rs['c_late'] ?></strong></td>
                             <td class="text-center"><?= (int)$rs['c_leave'] ?></td>
                             <td class="text-center"><strong style="<?= (int)$rs['c_absent'] > 0 ? 'color:#B91C1C;' : '' ?>"><?= (int)$rs['c_absent'] ?></strong></td>
+                            <td class="text-center"><strong style="<?= (int)($rs['c_truant'] ?? 0) > 0 ? 'color:#7F1D1D;' : '' ?>"><?= (int)($rs['c_truant'] ?? 0) ?></strong></td>
                             <td class="text-center">
                                 <div style="display:inline-flex; gap:5px;">
                                     <a href="<?= e($rLink) ?>" class="btn btn-secondary btn-sm"><?= svg_icon('edit', 12) ?> เปิดแก้ไข</a>
@@ -508,18 +534,20 @@ function markAllHomeroom(val) {
     recountHomeroom();
 }
 function recountHomeroom() {
-    var p = 0, l = 0, lv = 0, ab = 0;
+    var p = 0, l = 0, lv = 0, ab = 0, tr = 0;
     document.querySelectorAll('input[type="radio"]:checked').forEach(function (r) {
         if (r.value === 'present') p++;
         else if (r.value === 'late') l++;
         else if (r.value === 'sick' || r.value === 'leave') lv++;
         else if (r.value === 'absent') ab++;
+        else if (r.value === 'truant') tr++;
     });
     var eP = document.getElementById('cntPresent'); if (eP) eP.textContent = p;
     var eL = document.getElementById('cntLate');    if (eL) eL.textContent = l;
     var eV = document.getElementById('cntLeave');   if (eV) eV.textContent = lv;
-    var eA = document.getElementById('cntAbsent');  if (eA) eA.textContent = ab;
+    var eA = document.getElementById('cntAbsent');  if (eA) eA.textContent = ab + ' / ' + tr;
 }
 </script>
 
 <?php render_teacher_layout_end(); ?>
+

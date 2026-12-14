@@ -415,7 +415,8 @@ $attSumStmt = $pdo->prepare("
            SUM(CASE WHEN ar.status = 'present' THEN 1 ELSE 0 END) AS cnt_present,
            SUM(CASE WHEN ar.status = 'late' THEN 1 ELSE 0 END) AS cnt_late,
            SUM(CASE WHEN ar.status = 'leave' THEN 1 ELSE 0 END) AS cnt_leave,
-           SUM(CASE WHEN ar.status = 'absent' THEN 1 ELSE 0 END) AS cnt_absent
+           SUM(CASE WHEN ar.status = 'absent' THEN 1 ELSE 0 END) AS cnt_absent,
+           SUM(CASE WHEN ar.status = 'truant' THEN 1 ELSE 0 END) AS cnt_truant
     FROM attendance_records ar
     LEFT JOIN subjects sb ON sb.subject_code = ar.subject_code
     WHERE ar.student_id = :sid
@@ -454,10 +455,14 @@ $recentAttStmt = $pdo->prepare("
 $recentAttStmt->execute([':sid' => $studentId]);
 $recentAttLogs = $recentAttStmt->fetchAll();
 
+// ---------- หมวด 6: คะแนนความประพฤติ (รวมพฤติกรรม + หักคะแนนเช็คชื่อตามเกณฑ์ฝ่ายกิจการนักเรียน/ปกครอง) ----------
+$stuConductCfg = conduct_config();
+$stuConduct    = get_student_conduct_summary($studentId, $gSem, $gYear, true);
+
 // กำหนดโหมดเริ่มต้นอย่างเหมาะสม
 if (isset($_GET['project'])) {
     $viewMode = 'project';
-} elseif (in_array($reqView, ['news', 'timetable', 'schedule', 'grades', 'project', 'history'], true)) {
+} elseif (in_array($reqView, ['news', 'timetable', 'schedule', 'grades', 'conduct', 'project', 'history'], true)) {
     $viewMode = $reqView;
 } elseif (!empty($studentProjects)) {
     $viewMode = 'project';
@@ -692,7 +697,7 @@ render_head('ศูนย์บริการนักเรียน', '');
 <style>
 .stu-cat-grid {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 10px;
     margin-bottom: 18px;
 }
@@ -861,6 +866,17 @@ render_head('ศูนย์บริการนักเรียน', '');
                 <div>
                     <div class="stu-cat-title">5. ผลสอบกลาง &amp; ประวัติ</div>
                     <div class="stu-cat-sub"><?= count($studentProjects) ?> โครงการสอบกลางที่ประกาศ</div>
+                </div>
+            </a>
+
+            <a href="student_dashboard.php?view=conduct" class="stu-cat-card <?= $viewMode === 'conduct' ? 'active' : '' ?>">
+                <div class="stu-cat-icon"><?= svg_icon('shield', 20) ?></div>
+                <div>
+                    <div class="stu-cat-title">6. คะแนนความประพฤติ</div>
+                    <div class="stu-cat-sub">
+                        <?= (int)$stuConduct['current_score'] ?> คะแนน ·
+                        <?= $stuConduct['total_deduct'] > 0 ? ('ถูกหัก ' . (int)$stuConduct['total_deduct']) : e($stuConduct['level_meta']['short']) ?>
+                    </div>
                 </div>
             </a>
         </nav>
@@ -1338,6 +1354,7 @@ render_head('ศูนย์บริการนักเรียน', '');
                                 <th class="text-center">สาย</th>
                                 <th class="text-center">ลา</th>
                                 <th class="text-center">ขาด</th>
+                                <th class="text-center">หนีเรียน</th>
                                 <th style="width:170px;">ร้อยละเวลาเรียน</th>
                                 <th class="text-center">สิทธิ์เข้าสอบ</th>
                             </tr>
@@ -1345,7 +1362,7 @@ render_head('ศูนย์บริการนักเรียน', '');
                         <tbody>
                             <?php if (empty($attSummary)): ?>
                                 <tr>
-                                    <td colspan="9" class="text-center" style="padding:32px 16px; color:var(--text-muted);">
+                                    <td colspan="10" class="text-center" style="padding:32px 16px; color:var(--text-muted);">
                                         ยังไม่มีบันทึกการเช็คชื่อเข้าเรียนในระบบ
                                     </td>
                                 </tr>
@@ -1359,6 +1376,7 @@ render_head('ศูนย์บริการนักเรียน', '');
                                         <td class="text-center" style="color:#B45309; font-weight:600;"><?= (int)$at['cnt_late'] ?></td>
                                         <td class="text-center" style="color:#1D4ED8; font-weight:600;"><?= (int)$at['cnt_leave'] ?></td>
                                         <td class="text-center" style="color:#B91C1C; font-weight:700;"><?= (int)$at['cnt_absent'] ?></td>
+                                        <td class="text-center" style="color:#7F1D1D; font-weight:800;"><?= (int)($at['cnt_truant'] ?? 0) ?></td>
                                         <td>
                                             <div style="display:flex; align-items:center; gap:8px;">
                                                 <div class="progress-track">
@@ -1405,6 +1423,7 @@ render_head('ศูนย์บริการนักเรียน', '');
                                     'late'    => ['มาสาย', 'badge-pass'],
                                     'leave'   => ['ลา', 'badge-fair'],
                                     'absent'  => ['ขาดเรียน', 'badge-improve'],
+                                    'truant'  => ['หนีเรียน', 'badge-improve'],
                                 ];
                                 ?>
                                 <?php foreach ($recentAttLogs as $lg): ?>
@@ -1422,6 +1441,108 @@ render_head('ศูนย์บริการนักเรียน', '');
                     </div>
                 </div>
             <?php endif; ?>
+
+        <?php elseif ($viewMode === 'conduct'): ?>
+            <!-- ===================== หมวด 6 : คะแนนความประพฤติและเหตุผลการตัด-เพิ่มคะแนน ===================== -->
+            <?php $cLm = $stuConduct['level_meta']; ?>
+            <div class="stats-grid" style="margin-bottom:18px;">
+                <div class="stat-card" style="<?= $stuConduct['current_score'] < $stuConductCfg['warn_threshold'] ? 'border-color:#FCA5A5; background:#FEF2F2;' : '' ?>">
+                    <div class="stat-icon" style="background:<?= $stuConduct['current_score'] < $stuConductCfg['warn_threshold'] ? '#FEE2E2; color:#B91C1C;' : '#DCFCE7; color:#166534;' ?>">
+                        <?= svg_icon('shield', 24) ?>
+                    </div>
+                    <div>
+                        <div class="stat-value" style="color:<?= e($cLm['color']) ?>;"><?= (int)$stuConduct['current_score'] ?></div>
+                        <div class="stat-label">คะแนนความประพฤติคงเหลือ (ตั้งต้น <?= (int)$stuConduct['base_score'] ?>)</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon green"><?= svg_icon('award', 24) ?></div>
+                    <div>
+                        <div class="stat-value" style="color:#166534;">+<?= (int)$stuConduct['total_bonus'] ?></div>
+                        <div class="stat-label">คะแนนความดี / จิตอาสาที่ได้รับ</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon" style="<?= $stuConduct['total_deduct'] > 0 ? 'background:#FEE2E2; color:#B91C1C;' : '' ?>">
+                        <?= svg_icon('alert', 24) ?>
+                    </div>
+                    <div>
+                        <div class="stat-value" style="<?= $stuConduct['total_deduct'] > 0 ? 'color:#B91C1C;' : '' ?>">-<?= (int)$stuConduct['total_deduct'] ?></div>
+                        <div class="stat-label">ถูกตัดคะแนนรวม (พฤติกรรม -<?= (int)$stuConduct['log_deduct_points'] ?> · เช็คชื่อ -<?= (int)$stuConduct['att_deduct_points'] ?>)</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon gold"><?= svg_icon('check_circle', 24) ?></div>
+                    <div>
+                        <div class="stat-value" style="font-size:20px; color:<?= e($cLm['color']) ?>;"><?= e($cLm['short']) ?></div>
+                        <div class="stat-label"><?= e($cLm['label']) ?></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card" style="margin-bottom:18px; background:#F8FAFC;">
+                <div class="card-body" style="padding:12px 18px; font-size:13px; color:var(--text-muted); display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+                    <div>
+                        <strong style="color:var(--primary);">เกณฑ์คะแนนความประพฤติ (<?= e($stuConductCfg['dept_name']) ?> · ภาคเรียน <?= e($gSem) ?>/<?= e($gYear) ?>):</strong>
+                        มา <strong><?= (int)$stuConductCfg['att_points']['present'] ?></strong> ·
+                        สาย <strong><?= (int)$stuConductCfg['att_points']['late'] ?></strong> ·
+                        ลาป่วย <strong><?= (int)$stuConductCfg['att_points']['sick'] ?></strong> ·
+                        ลากิจ <strong><?= (int)$stuConductCfg['att_points']['leave'] ?></strong> ·
+                        ขาด <strong style="color:#DC2626;"><?= (int)$stuConductCfg['att_points']['absent'] ?></strong> ·
+                        หนีเรียน <strong style="color:#7F1D1D;"><?= (int)$stuConductCfg['att_points']['truant'] ?></strong> คะแนน
+                    </div>
+                    <div>
+                        ตักเตือน &lt;<?= (int)$stuConductCfg['warn_threshold'] ?> · เชิญผู้ปกครอง &lt;<?= (int)$stuConductCfg['summon_threshold'] ?> · ทัณฑ์บน &lt;<?= (int)$stuConductCfg['probation_threshold'] ?>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h2><?= svg_icon('history', 19) ?> รายการประวัติการตัดคะแนนและเพิ่มคะแนนความประพฤติ (<?= count($stuConduct['items']) ?> รายการ)</h2>
+                </div>
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th style="width:140px;">วันที่</th>
+                                <th style="width:155px;">ประเภท / แหล่งที่มา</th>
+                                <th>เหตุผล / รายละเอียด</th>
+                                <th class="text-center" style="width:110px;">คะแนนที่เพิ่ม/หัก</th>
+                                <th style="width:170px;">ผู้บันทึก</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if (empty($stuConduct['items'])): ?>
+                                <tr>
+                                    <td colspan="5" class="text-center" style="padding:32px 16px; color:#166534; font-weight:600;">
+                                        <?= svg_icon('check_circle', 18) ?> ยอดเยี่ยม! ไม่มีประวัติการถูกตัดคะแนนความประพฤติในภาคเรียนนี้ (คงเหลือเต็ม <?= (int)$stuConduct['current_score'] ?> คะแนน)
+                                    </td>
+                                </tr>
+                            <?php else: ?>
+                                <?php foreach ($stuConduct['items'] as $ci): ?>
+                                    <tr>
+                                        <td><strong><?= e(format_thai_date((string)$ci['date'])) ?></strong></td>
+                                        <td><span class="badge <?= e($ci['badge']) ?>"><?= e($ci['category_label']) ?></span></td>
+                                        <td>
+                                            <strong><?= e($ci['reason']) ?></strong>
+                                            <?php if (trim((string)$ci['detail']) !== ''): ?>
+                                                <div style="font-size:12.5px; color:var(--text-muted); margin-top:2px;"><?= e((string)$ci['detail']) ?></div>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="text-center">
+                                            <span class="badge <?= $ci['points'] > 0 ? 'badge-published' : 'badge-improve' ?>" style="font-size:13px;">
+                                                <?= $ci['points'] > 0 ? ('+' . (int)$ci['points']) : (int)$ci['points'] ?> คะแนน
+                                            </span>
+                                        </td>
+                                        <td style="font-size:13px; color:var(--text-muted);"><?= e($ci['recorded_by']) ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
 
         <?php elseif ($viewMode === 'schedule'): ?>
             <?php

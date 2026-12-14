@@ -191,6 +191,8 @@ $roomParams    = 'level=' . rawurlencode($classLevel)
 $pp6RoomHref   = 'pp6_print.php?' . $roomParams;
 $rosterHref    = 'homeroom_roster_print.php?' . $roomParams;
 $visitRoomHref = 'homeroom_visit_print.php?' . $roomParams;
+$discRoomHref  = 'discipline_print.php?mode=room_report&' . $roomParams;
+$saDeptName    = student_affairs_dept_name();
 $hrAttHref     = 'homeroom_attendance.php?hr_id=' . $hrId . '&semester=' . rawurlencode($semester) . '&year=' . rawurlencode($acadYear);
 
 render_teacher_layout_start("ระบบครูที่ปรึกษา ชั้น {$roomLabel} — แจ้งเตือน 0/ร/มส & ดูแลช่วยเหลือนักเรียน", 'homeroom');
@@ -227,6 +229,9 @@ render_teacher_layout_start("ระบบครูที่ปรึกษา �
             </a>
             <a href="<?= e($visitRoomHref) ?>" target="_blank" class="btn btn-secondary btn-sm">
                 <?= svg_icon('home', 14) ?> แบบเยี่ยมบ้านทั้งห้อง
+            </a>
+            <a href="<?= e($discRoomHref) ?>" target="_blank" class="btn btn-secondary btn-sm">
+                <?= svg_icon('shield', 14) ?> พิมพ์รายงานส่ง<?= e($saDeptName) ?>
             </a>
             <a href="<?= e($baseUrl) ?>&export=directory_xlsx" class="btn btn-secondary btn-sm">
                 <?= svg_icon('excel', 14) ?> ทำเนียบห้อง (Excel)
@@ -460,8 +465,11 @@ render_teacher_layout_start("ระบบครูที่ปรึกษา �
                                         <?php endif; ?>
                                         <?php if ($lgInfo['open_cnt'] > 0): ?>
                                             <span class="badge badge-fair" style="font-size:10.5px;">ติดตาม <?= (int)$lgInfo['open_cnt'] ?> เคส</span>
-                                        <?php elseif ($lgInfo['total_cnt'] > 0): ?>
-                                            <span class="badge badge-draft" style="font-size:10.5px;">บันทึก <?= (int)$lgInfo['total_cnt'] ?> · ประพฤติ <?= (int)$lgInfo['behavior_score'] ?></span>
+                                        <?php elseif ($lgInfo['total_cnt'] > 0 || (int)$lgInfo['behavior_score'] !== 100): ?>
+                                            <span class="badge <?= (int)$lgInfo['behavior_score'] < 80 ? 'badge-improve' : 'badge-draft' ?>" style="font-size:10.5px;">ประพฤติ <?= (int)$lgInfo['behavior_score'] ?></span>
+                                        <?php endif; ?>
+                                        <?php if ((int)($lgInfo['truant_cnt'] ?? 0) > 0): ?>
+                                            <span class="badge badge-improve" style="font-size:10.5px;">หนีเรียน <?= (int)$lgInfo['truant_cnt'] ?></span>
                                         <?php endif; ?>
                                         <span class="badge <?= $isVisited ? 'badge-published' : 'badge-draft' ?>" style="font-size:10.5px;">
                                             <?= $isVisited ? 'เยี่ยมบ้านแล้ว' : 'ยังไม่เยี่ยมบ้าน' ?>

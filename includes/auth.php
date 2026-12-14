@@ -1021,7 +1021,8 @@ function get_homeroom_analytics(string $level, string $room, string $semester, s
                SUM(CASE WHEN ar.status = 'present' THEN 1 ELSE 0 END) AS cnt_present,
                SUM(CASE WHEN ar.status = 'late' THEN 1 ELSE 0 END) AS cnt_late,
                SUM(CASE WHEN ar.status = 'leave' THEN 1 ELSE 0 END) AS cnt_leave,
-               SUM(CASE WHEN ar.status = 'absent' THEN 1 ELSE 0 END) AS cnt_absent
+               SUM(CASE WHEN ar.status = 'absent' THEN 1 ELSE 0 END) AS cnt_absent,
+               SUM(CASE WHEN ar.status = 'truant' THEN 1 ELSE 0 END) AS cnt_truant
         FROM attendance_records ar
         LEFT JOIN subjects sb ON sb.subject_code = ar.subject_code
         WHERE ar.student_id IN ({$ph})
@@ -1346,7 +1347,8 @@ function get_homeroom_care_summary(array $studentIds, string $semester, string $
                SUM(CASE WHEN status = 'late' THEN 1 ELSE 0 END) AS cnt_late,
                SUM(CASE WHEN status = 'leave' THEN 1 ELSE 0 END) AS cnt_leave,
                SUM(CASE WHEN status = 'sick' THEN 1 ELSE 0 END) AS cnt_sick,
-               SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS cnt_absent
+               SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS cnt_absent,
+               SUM(CASE WHEN status = 'truant' THEN 1 ELSE 0 END) AS cnt_truant
         FROM homeroom_attendance
         WHERE student_id IN ({$ph}) AND semester = ? AND academic_year = ?
         GROUP BY student_id
@@ -1359,11 +1361,34 @@ function get_homeroom_care_summary(array $studentIds, string $semester, string $
         $hrAtt[(string)$ar['student_id']] = $ar;
     }
 
+    // Sync unified conduct scores (base + behavior logs + attendance deductions)
+    $conductBatch = get_students_conduct_batch($ids, $semester, $academicYear, false, false);
+    foreach ($ids as $sidKey) {
+        $cb = $conductBatch[$sidKey] ?? null;
+        if ($cb) {
+            if (!isset($logs[$sidKey])) {
+                $logs[$sidKey] = [
+                    'total_cnt'      => 0,
+                    'open_cnt'       => 0,
+                    'points_delta'   => 0,
+                    'behavior_score' => $cb['current_score'],
+                    'last_log_date'  => '',
+                ];
+            } else {
+                $logs[$sidKey]['behavior_score'] = $cb['current_score'];
+            }
+            $logs[$sidKey]['truant_cnt']        = $cb['truant_cnt'];
+            $logs[$sidKey]['att_deduct_points'] = $cb['att_deduct_points'];
+            $logs[$sidKey]['level_meta']        = $cb['level_meta'];
+        }
+    }
+
     return [
         'profiles'             => $profiles,
         'logs'                 => $logs,
         'visits'               => $visits,
         'hr_att'               => $hrAtt,
+        'conduct'              => $conductBatch,
         'marked_watch_count'   => $watchCnt,
         'marked_problem_count' => $probCnt,
         'marked_special_count' => $specCnt,
@@ -1371,5 +1396,320 @@ function get_homeroom_care_summary(array $studentIds, string $semester, string $
         'open_cases_count'     => $openCases,
         'profile_filled_count' => $filledCnt,
     ];
+}
+
+/**
+ * Custom department name for Student Affairs / Discipline (configurable per school)
+ */
+function student_affairs_dept_name(): string
+{
+    $s = get_settings();
+    $n = trim((string)($s['student_affairs_dept_name'] ?? ''));
+    return $n !== '' ? $n : 'ฝ่ายกิจการนักเรียน';
+}
+
+/**
+ * Check / load Student Affairs staff assignment for a teacher
+ */
+function get_teacher_student_affairs_role(string $teacherCode): ?array
+{
+    if (trim($teacherCode) === '') {
+        return null;
+    }
+    $stmt = db()->prepare('SELECT * FROM student_affairs_staff WHERE LOWER(teacher_code) = LOWER(:tc) LIMIT 1');
+    $stmt->execute([':tc' => $teacherCode]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+function is_teacher_student_affairs(string $teacherCode): bool
+{
+    return get_teacher_student_affairs_role($teacherCode) !== null;
+}
+
+/**
+ * Require either an assigned Student Affairs teacher OR a logged-in School Admin
+ */
+function require_student_affairs(string $prefix = '../'): array
+{
+    require_portal_installed($prefix);
+    send_no_cache_headers();
+    if (is_admin_logged_in()) {
+        $adm = current_admin();
+        return [
+            'is_admin'     => true,
+            'teacher_code' => (string)($adm['username'] ?? 'admin'),
+            'full_name'    => (string)($adm['full_name'] ?? 'ฝ่ายวิชาการ'),
+            'role_title'   => 'ผู้ดูแลระบบ / ฝ่ายวิชาการ',
+        ];
+    }
+    $teacher = require_teacher($prefix);
+    $roleRow = get_teacher_student_affairs_role((string)$teacher['teacher_code']);
+    if (!$roleRow) {
+        set_flash('warning', 'เมนูนี้สงวนสิทธิ์เฉพาะครูที่ได้รับมอบหมายหน้าที่ "' . student_affairs_dept_name() . '" กรุณาติดต่อฝ่ายวิชาการ');
+        redirect('index.php');
+    }
+    return [
+        'is_admin'     => false,
+        'teacher_code' => (string)$teacher['teacher_code'],
+        'full_name'    => (string)$teacher['full_name'],
+        'role_title'   => (string)($roleRow['role_title'] ?: 'ครูประจำฝ่าย'),
+    ];
+}
+
+/**
+ * Unified Thai attendance status metadata (supports present, late, sick, leave, absent, truant)
+ */
+function attendance_status_meta(string $status): array
+{
+    $st = strtolower(trim($status));
+    $map = [
+        'present' => ['code' => 'present', 'label' => 'มาเรียน',  'short' => 'มา',      'badge' => 'badge-published', 'color' => '#15803D'],
+        'late'    => ['code' => 'late',    'label' => 'มาสาย',   'short' => 'สาย',     'badge' => 'badge-fair',      'color' => '#B45309'],
+        'sick'    => ['code' => 'sick',    'label' => 'ลาป่วย',   'short' => 'ลาป่วย',  'badge' => 'badge-draft',     'color' => '#0284C7'],
+        'leave'   => ['code' => 'leave',   'label' => 'ลากิจ/ลา', 'short' => 'ลา',      'badge' => 'badge-draft',     'color' => '#0369A1'],
+        'absent'  => ['code' => 'absent',  'label' => 'ขาดเรียน', 'short' => 'ขาด',     'badge' => 'badge-improve',   'color' => '#DC2626'],
+        'truant'  => ['code' => 'truant',  'label' => 'หนีเรียน', 'short' => 'หนีเรียน', 'badge' => 'badge-improve',   'color' => '#7F1D1D'],
+    ];
+    return $map[$st] ?? $map['present'];
+}
+
+/**
+ * Parsed Conduct Score & Attendance Point Deduction Rules (configurable by Student Affairs)
+ */
+function conduct_config(): array
+{
+    $s = get_settings();
+    return [
+        'dept_name'         => student_affairs_dept_name(),
+        'head_name'         => trim((string)($s['student_affairs_head_name'] ?? '')),
+        'base_score'        => max(10, (int)($s['conduct_base_score'] ?? 100)),
+        'warn_threshold'    => (int)($s['conduct_warn_threshold'] ?? 80),
+        'summon_threshold'  => (int)($s['conduct_summon_threshold'] ?? 70),
+        'probation_threshold' => (int)($s['conduct_probation_threshold'] ?? 60),
+        'count_subject_att' => ((string)($s['conduct_count_subject_att'] ?? '1') === '1'),
+        'att_points'        => [
+            'present' => (int)($s['conduct_deduct_present'] ?? 0),
+            'late'    => (int)($s['conduct_deduct_late'] ?? -1),
+            'sick'    => (int)($s['conduct_deduct_sick'] ?? 0),
+            'leave'   => (int)($s['conduct_deduct_leave'] ?? 0),
+            'absent'  => (int)($s['conduct_deduct_absent'] ?? -2),
+            'truant'  => (int)($s['conduct_deduct_truant'] ?? -5),
+        ],
+    ];
+}
+
+function conduct_score_level_meta(int $score, ?array $cfg = null): array
+{
+    $c = $cfg ?? conduct_config();
+    if ($score < $c['probation_threshold']) {
+        return ['code' => 'probation', 'label' => 'ทำทัณฑ์บน / พิจารณาด่วน', 'short' => 'ทัณฑ์บน', 'badge' => 'badge-improve', 'color' => '#7F1D1D'];
+    }
+    if ($score < $c['summon_threshold']) {
+        return ['code' => 'summon', 'label' => 'เชิญผู้ปกครองรับทราบ', 'short' => 'เชิญผู้ปกครอง', 'badge' => 'badge-improve', 'color' => '#B91C1C'];
+    }
+    if ($score < $c['warn_threshold']) {
+        return ['code' => 'warn', 'label' => 'เฝ้าระวัง / ตักเตือน', 'short' => 'ตักเตือน', 'badge' => 'badge-fair', 'color' => '#B45309'];
+    }
+    if ($score >= $c['base_score']) {
+        return ['code' => 'excellent', 'label' => 'ความประพฤติดีเยี่ยม', 'short' => 'ดีเยี่ยม', 'badge' => 'badge-published', 'color' => '#166534'];
+    }
+    return ['code' => 'normal', 'label' => 'ปกติ', 'short' => 'ปกติ', 'badge' => 'badge-excellent', 'color' => '#1E40AF'];
+}
+
+/**
+ * Single Source of Truth: Compute conduct scores + attendance deductions + itemized ledger
+ * for one or many students in batch.
+ * - Combines student_care_logs (behavior_points != 0 or all non-confidential logs when includeItems=true)
+ * - Combines homeroom_attendance point impacts according to conduct_config()['att_points']
+ * - Optionally combines attendance_records (subject attendance) when conduct_count_subject_att = 1
+ * - When hideConfidential = true (student view), confidential counseling notes with 0 points are hidden;
+ *   if a confidential entry somehow has points, title is masked gracefully while still keeping score accurate.
+ */
+function get_students_conduct_batch(array $studentIds, ?string $semester = null, ?string $academicYear = null, bool $includeItems = false, bool $hideConfidential = false): array
+{
+    $cfg = conduct_config();
+    $out = [];
+    if (empty($studentIds)) {
+        return $out;
+    }
+
+    $ids = array_values(array_unique(array_map('strval', $studentIds)));
+    foreach ($ids as $sid) {
+        $out[$sid] = [
+            'base_score'        => $cfg['base_score'],
+            'bonus_points'      => 0,
+            'log_deduct_points' => 0,
+            'att_bonus_points'  => 0,
+            'att_deduct_points' => 0,
+            'total_deduct'      => 0,
+            'total_bonus'       => 0,
+            'current_score'     => $cfg['base_score'],
+            'truant_cnt'        => 0,
+            'absent_cnt'        => 0,
+            'late_cnt'          => 0,
+            'referred_cnt'      => 0,
+            'level_meta'        => conduct_score_level_meta($cfg['base_score'], $cfg),
+            'items'             => [],
+        ];
+    }
+
+    $pdo    = db();
+    $ph     = implode(',', array_fill(0, count($ids), '?'));
+    $useSem = ($semester !== null && trim($semester) !== '' && $academicYear !== null && trim($academicYear) !== '');
+
+    // 1. Care / Behavior Logs
+    $logSql = "SELECT * FROM student_care_logs WHERE student_id IN ({$ph})";
+    $logPar = $ids;
+    if ($useSem) {
+        $logSql .= " AND (semester = ? AND academic_year = ?)";
+        $logPar[] = $semester;
+        $logPar[] = $academicYear;
+    }
+    $logSql .= ' ORDER BY log_date DESC, id DESC';
+    $lStmt = $pdo->prepare($logSql);
+    $lStmt->execute($logPar);
+    foreach ($lStmt->fetchAll() as $lg) {
+        $sid = (string)$lg['student_id'];
+        if (!isset($out[$sid])) continue;
+        $pts    = (int)$lg['behavior_points'];
+        $isConf = ((int)$lg['is_confidential'] === 1);
+
+        if ($pts > 0) {
+            $out[$sid]['bonus_points'] += $pts;
+        } elseif ($pts < 0) {
+            $out[$sid]['log_deduct_points'] += abs($pts);
+        }
+        if ((string)$lg['follow_up_status'] === 'referred') {
+            $out[$sid]['referred_cnt']++;
+        }
+
+        if ($includeItems && $pts !== 0) {
+            if ($hideConfidential && $isConf) {
+                $reasonTxt = 'บันทึกการพิจารณาความประพฤติ (ข้อมูลเฉพาะฝ่ายปกครอง/ครูที่ปรึกษา)';
+                $detailTxt = '';
+            } else {
+                $reasonTxt = (string)$lg['title'];
+                $detailTxt = trim((string)$lg['detail']);
+            }
+            $ltMeta = homeroom_log_type_meta((string)$lg['log_type']);
+            $out[$sid]['items'][] = [
+                'date'           => (string)$lg['log_date'],
+                'source'         => 'care_log',
+                'category_label' => $ltMeta['label'],
+                'badge'          => $pts > 0 ? 'badge-published' : 'badge-improve',
+                'reason'         => $reasonTxt,
+                'detail'         => $detailTxt,
+                'points'         => $pts,
+                'recorded_by'    => (string)($lg['recorded_by_name'] ?: $lg['recorded_by']),
+            ];
+        }
+    }
+
+    // 2. Homeroom / Morning Assembly Attendance Deductions
+    $hrSql = "SELECT student_id, attend_date, session_type, status, note, recorded_by FROM homeroom_attendance WHERE student_id IN ({$ph})";
+    $hrPar = $ids;
+    if ($useSem) {
+        $hrSql .= " AND semester = ? AND academic_year = ?";
+        $hrPar[] = $semester;
+        $hrPar[] = $academicYear;
+    }
+    $hrSql .= ' ORDER BY attend_date DESC, id DESC';
+    $hrStmt = $pdo->prepare($hrSql);
+    $hrStmt->execute($hrPar);
+    $sessMap = homeroom_session_types();
+    foreach ($hrStmt->fetchAll() as $hr) {
+        $sid = (string)$hr['student_id'];
+        if (!isset($out[$sid])) continue;
+        $st  = strtolower((string)$hr['status']);
+        if ($st === 'truant') $out[$sid]['truant_cnt']++;
+        elseif ($st === 'absent') $out[$sid]['absent_cnt']++;
+        elseif ($st === 'late') $out[$sid]['late_cnt']++;
+
+        $pts = (int)($cfg['att_points'][$st] ?? 0);
+        if ($pts > 0) {
+            $out[$sid]['att_bonus_points'] += $pts;
+        } elseif ($pts < 0) {
+            $out[$sid]['att_deduct_points'] += abs($pts);
+        }
+        if ($includeItems && $pts !== 0) {
+            $stMeta = attendance_status_meta($st);
+            $sLbl   = $sessMap[(string)$hr['session_type']] ?? 'โฮมรูม';
+            $out[$sid]['items'][] = [
+                'date'           => (string)$hr['attend_date'],
+                'source'         => 'homeroom_att',
+                'category_label' => 'เช็คชื่อโฮมรูม',
+                'badge'          => $stMeta['badge'],
+                'reason'         => $stMeta['label'] . ' (' . $sLbl . ')',
+                'detail'         => trim((string)($hr['note'] ?? '')),
+                'points'         => $pts,
+                'recorded_by'    => (string)($hr['recorded_by'] ?: 'ครูที่ปรึกษา'),
+            ];
+        }
+    }
+
+    // 3. Subject Attendance Deductions (if enabled in conduct_config)
+    if ($cfg['count_subject_att']) {
+        $subSql = "
+            SELECT ar.student_id, ar.attend_date, ar.period_no, ar.subject_code, ar.status, ar.note, ar.recorded_by,
+                   COALESCE(sb.subject_name, ar.subject_code) AS subject_name
+            FROM attendance_records ar
+            LEFT JOIN subjects sb ON sb.subject_code = ar.subject_code
+            WHERE ar.student_id IN ({$ph})
+            ORDER BY ar.attend_date DESC, ar.period_no DESC, ar.id DESC
+        ";
+        $subStmt = $pdo->prepare($subSql);
+        $subStmt->execute($ids);
+        foreach ($subStmt->fetchAll() as $sr) {
+            $sid = (string)$sr['student_id'];
+            if (!isset($out[$sid])) continue;
+            $st  = strtolower((string)$sr['status']);
+            if ($st === 'truant') $out[$sid]['truant_cnt']++;
+            elseif ($st === 'absent') $out[$sid]['absent_cnt']++;
+            elseif ($st === 'late') $out[$sid]['late_cnt']++;
+
+            $pts = (int)($cfg['att_points'][$st] ?? 0);
+            if ($pts > 0) {
+                $out[$sid]['att_bonus_points'] += $pts;
+            } elseif ($pts < 0) {
+                $out[$sid]['att_deduct_points'] += abs($pts);
+            }
+            if ($includeItems && $pts !== 0) {
+                $stMeta = attendance_status_meta($st);
+                $out[$sid]['items'][] = [
+                    'date'           => (string)$sr['attend_date'],
+                    'source'         => 'subject_att',
+                    'category_label' => 'เช็คชื่อรายวิชา',
+                    'badge'          => $stMeta['badge'],
+                    'reason'         => $stMeta['label'] . ' · วิชา ' . $sr['subject_code'] . ' ' . $sr['subject_name'] . ' (คาบ ' . (int)$sr['period_no'] . ')',
+                    'detail'         => trim((string)($sr['note'] ?? '')),
+                    'points'         => $pts,
+                    'recorded_by'    => (string)($sr['recorded_by'] ?: 'ครูผู้สอน'),
+                ];
+            }
+        }
+    }
+
+    // Final totals + sort items descending by date
+    foreach ($out as $sid => &$rec) {
+        $rec['total_bonus']   = $rec['bonus_points'] + $rec['att_bonus_points'];
+        $rec['total_deduct']  = $rec['log_deduct_points'] + $rec['att_deduct_points'];
+        $rec['current_score'] = max(0, $rec['base_score'] + $rec['total_bonus'] - $rec['total_deduct']);
+        $rec['level_meta']    = conduct_score_level_meta($rec['current_score'], $cfg);
+        if ($includeItems && count($rec['items']) > 1) {
+            usort($rec['items'], function ($a, $b) {
+                return strcmp((string)$b['date'], (string)$a['date']);
+            });
+        }
+    }
+    unset($rec);
+
+    return $out;
+}
+
+function get_student_conduct_summary(string $studentId, ?string $semester = null, ?string $academicYear = null, bool $hideConfidential = false): array
+{
+    $res = get_students_conduct_batch([$studentId], $semester, $academicYear, true, $hideConfidential);
+    return $res[$studentId];
 }
 

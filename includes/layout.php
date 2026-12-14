@@ -228,11 +228,12 @@ function render_admin_layout_start(string $pageTitle, string $activeMenu): void
                 [
                     'title' => 'หมวด 1 : ข้อมูลพื้นฐาน & ลงทะเบียนเรียน',
                     'icon'  => 'users',
-                    'keys'  => ['master_data', 'course_registration', 'homeroom', 'announcements'],
+                    'keys'  => ['master_data', 'course_registration', 'homeroom', 'student_affairs', 'announcements'],
                     'items' => [
                         ['key' => 'master_data',         'href' => 'master_data.php',         'icon' => 'users',     'label' => 'กลุ่มสาระ / วิชา / ครู / นร.'],
                         ['key' => 'course_registration', 'href' => 'course_registration.php', 'icon' => 'clipboard', 'label' => 'ลงทะเบียนเรียนรายห้อง'],
                         ['key' => 'homeroom',            'href' => 'homeroom.php',            'icon' => 'award',     'label' => 'กำหนดครูที่ปรึกษาประจำห้อง'],
+                        ['key' => 'student_affairs',     'href' => 'student_affairs.php',     'icon' => 'shield',    'label' => 'กำหนด' . student_affairs_dept_name()],
                         ['key' => 'announcements',       'href' => 'announcements.php',       'icon' => 'megaphone', 'label' => 'ประกาศข่าวสาร & แจ้งเตือน'],
                     ],
                 ],
@@ -379,6 +380,8 @@ function render_teacher_layout_start(string $pageTitle, string $activeMenu, ?arr
 
             <?php
             $myHomerooms = !empty($teacher['teacher_code']) ? get_teacher_homeroom_classes((string)$teacher['teacher_code']) : [];
+            $mySaRole    = !empty($teacher['teacher_code']) ? get_teacher_student_affairs_role((string)$teacher['teacher_code']) : null;
+            $saDeptTitle = student_affairs_dept_name();
             $teacherGroups = [];
             if (!empty($myHomerooms)) {
                 $firstHr = $myHomerooms[0];
@@ -389,6 +392,7 @@ function render_teacher_layout_start(string $pageTitle, string $activeMenu, ?arr
                     . '&year=' . rawurlencode((string)$firstHr['academic_year']);
                 $hrPrintHref  = 'pp6_print.php?' . $hrRoomParams;
                 $hrRosterHref = 'homeroom_roster_print.php?' . $hrRoomParams;
+                $hrDiscHref   = 'discipline_print.php?mode=room_report&' . $hrRoomParams;
                 $teacherGroups[] = [
                     'title' => 'ครูที่ปรึกษา (' . $hrRoomLabel . ')',
                     'icon'  => 'award',
@@ -398,7 +402,19 @@ function render_teacher_layout_start(string $pageTitle, string $activeMenu, ?arr
                         ['key' => 'homeroom_attendance', 'href' => 'homeroom_attendance.php', 'icon' => 'check_circle', 'label' => 'เช็คชื่อโฮมรูม / เข้าแถว'],
                         ['key' => 'homeroom_student',    'href' => 'homeroom_student.php',    'icon' => 'user',         'label' => 'แฟ้มประวัติ พฤติกรรม & เยี่ยมบ้าน'],
                         ['key' => 'homeroom_roster',     'href' => $hrRosterHref,             'icon' => 'list',         'label' => 'พิมพ์รายชื่อ & ประชุมผู้ปกครอง', 'blank' => true],
+                        ['key' => 'homeroom_disc',       'href' => $hrDiscHref,               'icon' => 'shield',       'label' => 'พิมพ์รายงานส่ง' . $saDeptTitle, 'blank' => true],
                         ['key' => 'pp6_print',           'href' => $hrPrintHref,              'icon' => 'print',        'label' => 'พิมพ์ใบรายงาน ปพ.6 ทั้งห้อง', 'blank' => true],
+                    ],
+                ];
+            }
+            if ($mySaRole !== null) {
+                $teacherGroups[] = [
+                    'title' => $saDeptTitle,
+                    'icon'  => 'shield',
+                    'keys'  => ['student_affairs', 'discipline_rules'],
+                    'items' => [
+                        ['key' => 'student_affairs',  'href' => 'student_affairs.php',  'icon' => 'shield',   'label' => 'ภาพรวมความประพฤติ & รับเคสส่งต่อ'],
+                        ['key' => 'discipline_rules', 'href' => 'discipline_rules.php', 'icon' => 'settings', 'label' => 'เกณฑ์หักคะแนนเช็คชื่อ & กฎระเบียบ'],
                     ],
                 ];
             }

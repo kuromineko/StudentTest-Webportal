@@ -175,16 +175,17 @@ $multiAdvisor  = count($advisorList) >= 2;
                     <th style="width:46px;">รวม</th>
                     <th style="width:44px;">มา</th>
                     <th style="width:44px;">สาย</th>
-                    <th style="width:46px;">ลาป่วย</th>
-                    <th style="width:46px;">ลากิจ</th>
-                    <th style="width:44px;">ขาด</th>
-                    <th style="width:62px;">ร้อยละ</th>
-                    <th style="width:95px;">หมายเหตุ</th>
+                    <th style="width:42px;">ลาป่วย</th>
+                    <th style="width:42px;">ลากิจ</th>
+                    <th style="width:40px;">ขาด</th>
+                    <th style="width:40px;">หนี</th>
+                    <th style="width:58px;">ร้อยละ</th>
+                    <th style="width:85px;">หมายเหตุ</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($students)): ?>
-                    <tr><td colspan="11" class="tc" style="padding:18px; color:var(--muted);">ไม่มีรายชื่อนักเรียน</td></tr>
+                    <tr><td colspan="12" class="tc" style="padding:18px; color:var(--muted);">ไม่มีรายชื่อนักเรียน</td></tr>
                 <?php else: ?>
                     <?php foreach ($students as $i => $st): ?>
                         <?php
@@ -205,6 +206,7 @@ $multiAdvisor  = count($advisorList) >= 2;
                             <td class="tc"><?= $stat ? (int)$stat['cnt_sick'] : 0 ?></td>
                             <td class="tc"><?= $stat ? (int)$stat['cnt_leave'] : 0 ?></td>
                             <td class="tc <?= ($stat && (int)$stat['cnt_absent'] > 0) ? 'risk-cell' : '' ?>"><?= $stat ? (int)$stat['cnt_absent'] : 0 ?></td>
+                            <td class="tc <?= ($stat && (int)($stat['cnt_truant'] ?? 0) > 0) ? 'risk-cell' : '' ?>"><?= $stat ? (int)($stat['cnt_truant'] ?? 0) : 0 ?></td>
                             <td class="tc <?= ($pct !== null && $pct < 80) ? 'risk-cell' : '' ?>"><?= $pct !== null ? number_format($pct, 1) . '%' : '-' ?></td>
                             <td class="tc" style="font-size:9pt;"><?= e($note) ?></td>
                         </tr>
@@ -259,3 +261,4 @@ $multiAdvisor  = count($advisorList) >= 2;
 
 </body>
 </html>
+

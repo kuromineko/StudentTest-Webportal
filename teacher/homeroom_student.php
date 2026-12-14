@@ -440,6 +440,7 @@ $followUpLabels = [
 
 $pp6Href   = 'pp6_print.php?student_id=' . rawurlencode($sid) . '&semester=' . rawurlencode($semester) . '&year=' . rawurlencode($acadYear);
 $visitPrt  = 'homeroom_visit_print.php?student_id=' . rawurlencode($sid) . '&semester=' . rawurlencode($semester) . '&year=' . rawurlencode($acadYear);
+$discPrt   = 'discipline_print.php?mode=student_conduct&student_id=' . rawurlencode($sid) . '&semester=' . rawurlencode($semester) . '&year=' . rawurlencode($acadYear);
 
 render_teacher_layout_start("แฟ้มดูแลนักเรียนรายบุคคล — {$stu['student_name']} ({$roomLabel})", 'homeroom_student');
 ?>
@@ -470,6 +471,7 @@ render_teacher_layout_start("แฟ้มดูแลนักเรียนร
 
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <a href="homeroom.php?hr_id=<?= $hrId ?>" class="btn btn-secondary btn-sm"><?= svg_icon('arrow_left', 13) ?> กลับหน้าห้อง</a>
+            <a href="<?= e($discPrt) ?>" target="_blank" class="btn btn-secondary btn-sm"><?= svg_icon('shield', 13) ?> พิมพ์ประวัติความประพฤติ</a>
             <a href="<?= e($visitPrt) ?>" target="_blank" class="btn btn-warning btn-sm"><?= svg_icon('print', 13) ?> พิมพ์ประวัติ &amp; เยี่ยมบ้าน A4</a>
             <a href="<?= e($pp6Href) ?>" target="_blank" class="btn btn-primary btn-sm"><?= svg_icon('print', 13) ?> พิมพ์ ปพ.6</a>
         </div>
@@ -765,7 +767,7 @@ render_teacher_layout_start("แฟ้มดูแลนักเรียนร
 <!-- ไทม์ไลน์บันทึกพฤติกรรม & การให้คำปรึกษา -->
 <div class="card">
     <div class="card-header">
-        <h2><?= svg_icon('history', 18) ?> ไทม์ไลน์พฤติกรรมและการให้คำปรึกษา (<?= count($careLogs) ?> รายการ · คะแนนความประพฤติ <?= (int)$stuLogSum['behavior_score'] ?>)</h2>
+        <h2><?= svg_icon('history', 18) ?> ไทม์ไลน์พฤติกรรมและการให้คำปรึกษา (<?= count($careLogs) ?> รายการ · คะแนนความประพฤติ <?= (int)$stuLogSum['behavior_score'] ?><?= (int)($stuLogSum['att_deduct_points'] ?? 0) > 0 ? ' · หักจากเช็คชื่อ -' . (int)$stuLogSum['att_deduct_points'] : '' ?>)</h2>
     </div>
     <div class="card-body" style="padding:14px 18px;">
         <?php if (empty($careLogs)): ?>
@@ -1059,3 +1061,4 @@ render_teacher_layout_start("แฟ้มดูแลนักเรียนร
 <?php endif; ?>
 
 <?php render_teacher_layout_end(); ?>
+

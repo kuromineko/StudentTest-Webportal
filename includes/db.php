@@ -76,6 +76,21 @@ function default_portal_settings(): array
         'report_director_title'     => 'ผู้อำนวยการสถานศึกษา',
         'portal_public_url'         => '',
         'network_labels'            => '',
+
+        // ระบบกิจการนักเรียน / ฝ่ายปกครอง และเกณฑ์คะแนนความประพฤติ (ปรับชื่อฝ่ายและเกณฑ์ได้อิสระ)
+        'student_affairs_dept_name'   => 'ฝ่ายกิจการนักเรียน',
+        'student_affairs_head_name'   => '',
+        'conduct_base_score'          => '100',
+        'conduct_warn_threshold'      => '80',
+        'conduct_summon_threshold'    => '70',
+        'conduct_probation_threshold' => '60',
+        'conduct_count_subject_att'   => '1',
+        'conduct_deduct_present'      => '0',
+        'conduct_deduct_late'         => '-1',
+        'conduct_deduct_sick'         => '0',
+        'conduct_deduct_leave'        => '0',
+        'conduct_deduct_absent'       => '-2',
+        'conduct_deduct_truant'       => '-5',
     ];
 }
 
@@ -115,7 +130,7 @@ function db(bool $closeConnection = false): ?PDO
     $pdo->exec('PRAGMA foreign_keys = ON;');
 
     // Run schema migration ONLY when schema version changes (avoids write-locks on every read request!)
-    $targetVersion = 12;
+    $targetVersion = 13;
     $curVersion = (int)$pdo->query('PRAGMA user_version;')->fetchColumn();
     if ($curVersion < $targetVersion) {
         init_portal_schema($pdo);
@@ -589,6 +604,28 @@ function init_portal_schema(PDO $pdo): void
         CREATE INDEX IF NOT EXISTS idx_home_visits_stu ON student_home_visits(student_id, visit_date DESC, id DESC);
         CREATE INDEX IF NOT EXISTS idx_home_visits_term ON student_home_visits(semester, academic_year, class_level, room);
 
+        CREATE TABLE IF NOT EXISTS student_affairs_staff (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            teacher_code TEXT NOT NULL UNIQUE,
+            teacher_name TEXT NOT NULL DEFAULT '',
+            role_title TEXT NOT NULL DEFAULT 'ครูประจำฝ่าย',
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS discipline_rules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            rule_code TEXT NOT NULL DEFAULT '',
+            rule_type TEXT NOT NULL DEFAULT 'deduct',
+            category TEXT NOT NULL DEFAULT 'วินัย/ความประพฤติ',
+            title TEXT NOT NULL,
+            points INTEGER NOT NULL DEFAULT -5,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_disc_rules_type ON discipline_rules(rule_type, sort_order);
+
         CREATE TABLE IF NOT EXISTS security_rate_limits (
             scope TEXT NOT NULL,
             key_hash TEXT NOT NULL,
@@ -741,6 +778,28 @@ function init_portal_schema(PDO $pdo): void
             if ($gid > 0) {
                 $updSub->execute([':gid' => $gid, ':sc' => (string)$sc]);
             }
+        }
+    }
+
+    // Seed standard Thai school conduct rules if discipline_rules is empty
+    $ruleCnt = (int)$pdo->query('SELECT COUNT(*) FROM discipline_rules')->fetchColumn();
+    if ($ruleCnt === 0) {
+        $nowRule = date('Y-m-d H:i:s');
+        $defaultRules = [
+            ['D01', 'deduct', 'เครื่องแต่งกาย/ทรงผม',    'แต่งกาย/ทรงผมผิดระเบียบสถานศึกษา',          -5,  1],
+            ['D02', 'deduct', 'เวลาเรียน/วินัย',          'มาสายเกินกำหนด / ไม่เข้าแถวเคารพธงชาติ',    -5,  2],
+            ['D03', 'deduct', 'เวลาเรียน/วินัย',          'หนีเรียน / ออกนอกบริเวณโรงเรียนโดยไม่ได้รับอนุญาต', -10, 3],
+            ['D04', 'deduct', 'พฤติกรรม/มารยาท',         'ใช้เครื่องมือสื่อสารผิดระเบียบในเวลาเรียน',    -5,  4],
+            ['D05', 'deduct', 'พฤติกรรม/มารยาท',         'พูดจาไม่สุภาพ / ก้าวร้าว / ไม่เคารพครูอาจารย์', -10, 5],
+            ['D06', 'deduct', 'พฤติกรรมร้ายแรง',          'ทะเลาะวิวาท / ทำลายทรัพย์สินของโรงเรียน',     -20, 6],
+            ['B01', 'bonus',  'จิตอาสา/ความดี',           'ปฏิบัติงานจิตอาสา / ช่วยเหลือกิจกรรมโรงเรียน', 5,   7],
+            ['B02', 'bonus',  'จิตอาสา/ความดี',           'เก็บทรัพย์สินของมีค่าส่งคืนเจ้าของ',            10,  8],
+            ['B03', 'bonus',  'สร้างชื่อเสียง',            'เป็นตัวแทนและสร้างชื่อเสียงให้สถานศึกษา',       10,  9],
+            ['B04', 'bonus',  'บำเพ็ญประโยชน์',           'เข้าร่วมกิจกรรมบำเพ็ญประโยชน์แก้คะแนนความประพฤติ', 5, 10],
+        ];
+        $insRule = $pdo->prepare('INSERT INTO discipline_rules (rule_code, rule_type, category, title, points, sort_order, is_active, created_at) VALUES (:c, :rt, :cat, :ttl, :pts, :ord, 1, :t)');
+        foreach ($defaultRules as $dr) {
+            $insRule->execute([':c' => $dr[0], ':rt' => $dr[1], ':cat' => $dr[2], ':ttl' => $dr[3], ':pts' => $dr[4], ':ord' => $dr[5], ':t' => $nowRule]);
         }
     }
 

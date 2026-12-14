@@ -14,6 +14,7 @@ $gradePending       = (int)$pdo->query('SELECT COUNT(*) FROM grade_structures WH
 $examPendingReview  = (int)$pdo->query("SELECT COUNT(*) FROM exam_subjects es INNER JOIN exam_projects ep ON ep.id = es.portal_project_id WHERE es.submission_status = 'submitted' AND COALESCE(ep.project_scope, 'central') = 'central'")->fetchColumn();
 $annActive          = (int)$pdo->query('SELECT COUNT(*) FROM announcements WHERE is_active = 1')->fetchColumn();
 $homeroomTotal      = (int)$pdo->query('SELECT COUNT(*) FROM homeroom_advisors')->fetchColumn();
+$saStaffTotal       = (int)$pdo->query('SELECT COUNT(*) FROM student_affairs_staff')->fetchColumn();
 
 $recentLogs = $pdo->query('SELECT * FROM import_logs ORDER BY id DESC LIMIT 8')->fetchAll();
 
@@ -61,6 +62,7 @@ render_admin_layout_start('ภาพรวมระบบ (Dashboard)', 'dashboa
             <a href="master_data.php" class="btn btn-primary btn-sm"><?= svg_icon('users', 14) ?> กลุ่มสาระ/วิชา/ครู/นร.</a>
             <a href="course_registration.php" class="btn btn-success btn-sm"><?= svg_icon('clipboard', 14) ?> ลงทะเบียนเรียน</a>
             <a href="homeroom.php" class="btn btn-secondary btn-sm"><?= svg_icon('users', 14) ?> ครูที่ปรึกษา<?= $homeroomTotal > 0 ? ' (' . $homeroomTotal . ')' : '' ?></a>
+            <a href="student_affairs.php" class="btn btn-secondary btn-sm"><?= svg_icon('shield', 14) ?> <?= e(student_affairs_dept_name()) ?><?= $saStaffTotal > 0 ? ' (' . $saStaffTotal . ')' : '' ?></a>
             <a href="announcements.php" class="btn btn-secondary btn-sm"><?= svg_icon('megaphone', 14) ?> ประกาศข่าว</a>
         </div>
     </div>
