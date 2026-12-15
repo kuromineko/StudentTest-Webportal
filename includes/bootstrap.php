@@ -10,13 +10,18 @@ if (!defined('ST_ROOT')) {
     define('ST_ROOT', dirname(__DIR__));
 }
 if (!defined('ST_PORTAL_VERSION')) {
-    define('ST_PORTAL_VERSION', '2.11.3');
+    define('ST_PORTAL_VERSION', '2.12.0');
 }
 if (!defined('ST_GITHUB_REPO')) {
     define('ST_GITHUB_REPO', 'kuromineko/StudentTest-Webportal');
 }
 
 date_default_timezone_set('Asia/Bangkok');
+
+// Detect HTTPS once (supports direct TLS and reverse proxies)
+$stIsHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443)
+    || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string)$_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https');
 
 // Send baseline HTTP security headers (defense-in-depth for Apache, Nginx, IIS & PHP-FPM)
 if (!headers_sent()) {
@@ -25,19 +30,19 @@ if (!headers_sent()) {
     header('X-Frame-Options: SAMEORIGIN');
     header('Referrer-Policy: same-origin');
     header('Permissions-Policy: geolocation=(), microphone=(), payment=(), camera=(self)');
+    header("Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'");
+    if ($stIsHttps) {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
 }
 
 // Harden session cookies before starting session
 if (session_status() === PHP_SESSION_NONE) {
-    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-        || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443)
-        || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
-
     session_name('STPORTALSESSID');
     session_set_cookie_params([
         'lifetime' => 0,
         'path'     => '/',
-        'secure'   => $isHttps,
+        'secure'   => $stIsHttps,
         'httponly' => true,
         'samesite' => 'Lax',
     ]);
@@ -553,21 +558,36 @@ function current_academic_term(): array
 }
 
 /**
- * Detect client IP address safely (supports Cloudflare, reverse proxies, and direct LAN/Localhost)
+ * Detect client IP address safely with anti-spoofing protection.
+ * By default trusts ONLY REMOTE_ADDR so attackers cannot forge X-Forwarded-For / CF-Connecting-IP
+ * headers to bypass login rate limits. Forwarded headers are honored ONLY when Admin enables
+ * "security_trust_proxy = 1" (e.g. behind Cloudflare or an internal Nginx reverse proxy).
  */
 function get_client_ip(): string
 {
-    $candidates = [];
-    if (!empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
-        $candidates[] = trim((string)$_SERVER['HTTP_CF_CONNECTING_IP']);
-    }
-    if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-        foreach (explode(',', (string)$_SERVER['HTTP_X_FORWARDED_FOR']) as $part) {
-            $candidates[] = trim($part);
+    $trustProxy = false;
+    try {
+        if (function_exists('portal_db_path') && is_file(portal_db_path())) {
+            $s = get_settings();
+            $trustProxy = ((string)($s['security_trust_proxy'] ?? '0') === '1');
         }
+    } catch (Throwable $ex) {
+        $trustProxy = false;
     }
-    if (!empty($_SERVER['HTTP_X_REAL_IP'])) {
-        $candidates[] = trim((string)$_SERVER['HTTP_X_REAL_IP']);
+
+    $candidates = [];
+    if ($trustProxy) {
+        if (!empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
+            $candidates[] = trim((string)$_SERVER['HTTP_CF_CONNECTING_IP']);
+        }
+        if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+            foreach (explode(',', (string)$_SERVER['HTTP_X_FORWARDED_FOR']) as $part) {
+                $candidates[] = trim($part);
+            }
+        }
+        if (!empty($_SERVER['HTTP_X_REAL_IP'])) {
+            $candidates[] = trim((string)$_SERVER['HTTP_X_REAL_IP']);
+        }
     }
     if (!empty($_SERVER['REMOTE_ADDR'])) {
         $candidates[] = trim((string)$_SERVER['REMOTE_ADDR']);

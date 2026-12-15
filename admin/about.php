@@ -31,6 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$res['ok']) {
             set_flash('error', 'อัปเดตไม่สำเร็จ: ' . (string)$res['error']);
         } else {
+            db_log_audit('system_update', 'v' . (string)$res['new_version'], "อัปเดตจาก GitHub ({$targetRef}): {$res['files_updated']} ไฟล์");
             $failNote = ((int)$res['files_failed'] > 0) ? " (ข้ามไฟล์ที่เขียนไม่ได้ {$res['files_failed']} ไฟล์)" : '';
             set_flash(
                 'success',
@@ -53,6 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$res['ok']) {
             set_flash('error', 'อัปเดตจากไฟล์ .ZIP ไม่สำเร็จ: ' . (string)$res['error']);
         } else {
+            db_log_audit('system_update', 'v' . (string)$res['new_version'], 'อัปเดตจากไฟล์ ZIP (' . basename($origName) . "): {$res['files_updated']} ไฟล์");
             set_flash(
                 'success',
                 "อัปเดตระบบจากไฟล์ .ZIP เป็น v{$res['new_version']} เรียบร้อยแล้ว ({$res['files_updated']} ไฟล์ · สำรองข้อมูลเดิมไว้ที่ {$res['backup_file']})"

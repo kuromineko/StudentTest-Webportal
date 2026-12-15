@@ -93,6 +93,10 @@ function default_portal_settings(): array
         'conduct_deduct_leave'        => '0',
         'conduct_deduct_absent'       => '-2',
         'conduct_deduct_truant'       => '-5',
+
+        // ความปลอดภัยขั้นสูง (v2.12.0 Security Hardening)
+        'security_trust_proxy'        => '0',
+        'security_session_timeout_min'=> '60',
     ];
 }
 
@@ -132,7 +136,7 @@ function db(bool $closeConnection = false): ?PDO
     $pdo->exec('PRAGMA foreign_keys = ON;');
 
     // Run schema migration ONLY when schema version changes (avoids write-locks on every read request!)
-    $targetVersion = 13;
+    $targetVersion = 14;
     $curVersion = (int)$pdo->query('PRAGMA user_version;')->fetchColumn();
     if ($curVersion < $targetVersion) {
         init_portal_schema($pdo);
@@ -671,6 +675,29 @@ function init_portal_schema(PDO $pdo): void
 
         CREATE INDEX IF NOT EXISTS idx_docs_student ON printed_documents(student_id);
         CREATE INDEX IF NOT EXISTS idx_docs_token ON printed_documents(verify_token);
+
+        CREATE TABLE IF NOT EXISTS security_audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            actor_role TEXT NOT NULL DEFAULT 'system',
+            actor_id TEXT NOT NULL DEFAULT '',
+            actor_name TEXT NOT NULL DEFAULT '',
+            action_code TEXT NOT NULL,
+            target_info TEXT NOT NULL DEFAULT '',
+            detail TEXT NOT NULL DEFAULT '',
+            ip_address TEXT NOT NULL DEFAULT '',
+            user_agent TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_audit_created ON security_audit_logs(created_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_audit_action ON security_audit_logs(action_code, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_audit_actor ON security_audit_logs(actor_role, actor_id);
+
+        CREATE INDEX IF NOT EXISTS idx_students_level_room ON students(level, room);
+        CREATE INDEX IF NOT EXISTS idx_attendance_stu_status ON attendance_records(student_id, status);
+        CREATE INDEX IF NOT EXISTS idx_hr_att_term_stu ON homeroom_attendance(semester, academic_year, student_id, status);
+        CREATE INDEX IF NOT EXISTS idx_care_logs_term_stu ON student_care_logs(semester, academic_year, student_id);
+        CREATE INDEX IF NOT EXISTS idx_care_logs_referred ON student_care_logs(follow_up_status, log_date DESC);
     ");
 
     // Ensure hash columns exist on previously created portal.sqlite files
@@ -805,6 +832,19 @@ function init_portal_schema(PDO $pdo): void
         }
     }
 
+    // Ensure semester & academic_year exist on attendance_records (v2.12.0 high-scale term isolation)
+    $attCols = [];
+    foreach ($pdo->query('PRAGMA table_info(attendance_records)')->fetchAll() as $col) {
+        $attCols[strtolower((string)$col['name'])] = true;
+    }
+    if (!isset($attCols['semester'])) {
+        $pdo->exec("ALTER TABLE attendance_records ADD COLUMN semester TEXT NOT NULL DEFAULT ''");
+    }
+    if (!isset($attCols['academic_year'])) {
+        $pdo->exec("ALTER TABLE attendance_records ADD COLUMN academic_year TEXT NOT NULL DEFAULT ''");
+    }
+    $pdo->exec('CREATE INDEX IF NOT EXISTS idx_attendance_term_stu ON attendance_records(semester, academic_year, student_id, status)');
+
     // Seed default settings if missing
     $stmt = $pdo->prepare('INSERT OR IGNORE INTO settings (setting_key, setting_value) VALUES (:k, :v)');
     foreach (default_portal_settings() as $k => $v) {
@@ -896,5 +936,101 @@ function get_all_subject_groups(): array
         FROM subject_groups sg
         ORDER BY sg.sort_order ASC, sg.group_code ASC, sg.id ASC
     ')->fetchAll();
+}
+
+/**
+ * High-Scale SQLite Helper: safely execute any "WHERE col IN ({IN})" query in chunks
+ * so large schools (1,000 - 10,000+ students) NEVER hit SQLITE_MAX_VARIABLE_NUMBER (999 on legacy SQLite).
+ *
+ * @param string $sqlTemplate   SQL containing literal "{IN}" placeholder inside IN ({IN})
+ * @param array  $ids           List of values to bind into {IN}
+ * @param array  $prefixParams  Positional params BEFORE {IN}
+ * @param array  $suffixParams  Positional params AFTER {IN}
+ * @param int    $chunkSize     Max values per SQLite statement (default 400)
+ * @return array                Combined fetchAll() rows across all chunks
+ */
+function db_fetch_in_chunks(string $sqlTemplate, array $ids, array $prefixParams = [], array $suffixParams = [], int $chunkSize = 400): array
+{
+    if (empty($ids)) {
+        return [];
+    }
+    $uniqueIds = array_values(array_unique(array_map('strval', $ids)));
+    $pdo       = db();
+    $chunkSize = max(50, min(800, $chunkSize));
+    $allRows   = [];
+
+    foreach (array_chunk($uniqueIds, $chunkSize) as $chunk) {
+        $ph   = implode(',', array_fill(0, count($chunk), '?'));
+        $sql  = str_replace('{IN}', $ph, $sqlTemplate);
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute(array_merge($prefixParams, $chunk, $suffixParams));
+        $rows = $stmt->fetchAll();
+        if (!empty($rows)) {
+            foreach ($rows as $row) {
+                $allRows[] = $row;
+            }
+        }
+    }
+    return $allRows;
+}
+
+/**
+ * Central Security & PDPA Audit Logger (tracks logins, grade approvals, backups, updates, conduct actions).
+ * Auto-prunes oldest rows lazily above 10,000 entries to keep portal.sqlite compact.
+ */
+function db_log_audit(string $actionCode, string $targetInfo = '', string $detail = '', ?string $role = null, ?string $actorId = null, ?string $actorName = null): void
+{
+    try {
+        if ($role === null) {
+            if (function_exists('is_admin_logged_in') && is_admin_logged_in()) {
+                $adm       = current_admin();
+                $role      = 'admin';
+                $actorId   = $actorId ?? (string)($adm['username'] ?? 'admin');
+                $actorName = $actorName ?? (string)($adm['full_name'] ?? 'ฝ่ายวิชาการ');
+            } elseif (function_exists('is_teacher_logged_in') && is_teacher_logged_in()) {
+                $t         = current_teacher();
+                $role      = 'teacher';
+                $actorId   = $actorId ?? (string)($t['teacher_code'] ?? '');
+                $actorName = $actorName ?? (string)($t['full_name'] ?? 'ครูผู้สอน');
+            } elseif (function_exists('is_student_logged_in') && is_student_logged_in()) {
+                $role      = 'student';
+                $actorId   = $actorId ?? (string)($_SESSION['st_student_id'] ?? '');
+                $actorName = $actorName ?? (string)($_SESSION['st_student_name'] ?? 'นักเรียน');
+            } else {
+                $role      = 'guest';
+                $actorId   = $actorId ?? '';
+                $actorName = $actorName ?? '';
+            }
+        }
+
+        $ip = function_exists('get_client_ip') ? get_client_ip() : (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        $ua = function_exists('summarize_user_agent')
+            ? summarize_user_agent((string)($_SERVER['HTTP_USER_AGENT'] ?? ''))
+            : substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 120);
+
+        $pdo = db();
+        $pdo->prepare('
+            INSERT INTO security_audit_logs
+                (actor_role, actor_id, actor_name, action_code, target_info, detail, ip_address, user_agent, created_at)
+            VALUES (:r, :aid, :aname, :act, :tgt, :dtl, :ip, :ua, :t)
+        ')->execute([
+            ':r'     => substr((string)$role, 0, 24),
+            ':aid'   => substr((string)($actorId ?? ''), 0, 64),
+            ':aname' => substr((string)($actorName ?? ''), 0, 120),
+            ':act'   => substr(trim($actionCode), 0, 64),
+            ':tgt'   => substr(trim($targetInfo), 0, 180),
+            ':dtl'   => substr(trim($detail), 0, 500),
+            ':ip'    => substr($ip, 0, 64),
+            ':ua'    => substr($ua, 0, 120),
+            ':t'     => date('Y-m-d H:i:s'),
+        ]);
+
+        // Periodic lazy trim (1% chance): keep latest 10,000 audit entries so SQLite stays lean
+        if (mt_rand(1, 100) === 1) {
+            $pdo->exec('DELETE FROM security_audit_logs WHERE id NOT IN (SELECT id FROM security_audit_logs ORDER BY id DESC LIMIT 10000)');
+        }
+    } catch (Throwable $ex) {
+        // Never break primary user flow if audit logging fails
+    }
 }
 

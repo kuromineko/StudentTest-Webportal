@@ -186,10 +186,7 @@ if ($mode === 'room_report' || ($mode === 'parent_meeting' && $meetScope === 'ro
         $conductMap = get_students_conduct_batch($roomIds, $semester, $acadYear, true, false);
         $careSum    = get_homeroom_care_summary($roomIds, $semester, $acadYear);
     } elseif (!empty($roomIds)) {
-        $ph = implode(',', array_fill(0, count($roomIds), '?'));
-        $ps = $pdo->prepare("SELECT * FROM student_profiles WHERE student_id IN ({$ph})");
-        $ps->execute($roomIds);
-        foreach ($ps->fetchAll() as $pr) {
+        foreach (db_fetch_in_chunks('SELECT * FROM student_profiles WHERE student_id IN ({IN})', $roomIds) as $pr) {
             $careSum['profiles'][(string)$pr['student_id']] = $pr;
         }
     }

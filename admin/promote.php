@@ -134,6 +134,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
         ]);
 
         $pdo->commit();
+        db_log_audit('academic_promote', 'ปีการศึกษา ' . $postYear, "เลื่อนชั้น {$movedCount} คน · จบการศึกษา {$graduatedCount} คน · ยกเว้น {$excludedCount} คน");
 
         $msg = "ดำเนินการเลื่อนชั้นปีการศึกษา {$postYear} เรียบร้อยแล้ว: เลื่อนชั้น {$movedCount} คน, จบการศึกษา {$graduatedCount} คน"
              . ($excludedCount > 0 ? ", คงชั้นเดิม (ซ้ำชั้น) {$excludedCount} คน" : '')

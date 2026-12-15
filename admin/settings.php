@@ -45,8 +45,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $_SESSION['st_admin_fullname'] = $fullName;
+        db_log_audit('password_change', (string)($admin['username'] ?? 'admin'), $newPass !== '' ? 'เปลี่ยนรหัสผ่านและอัปเดตชื่อผู้ดูแลระบบ' : 'อัปเดตชื่อผู้ดูแลระบบ');
         set_flash('success', 'อัปเดตข้อมูลบัญชีและรหัสผ่านฝ่ายวิชาการเรียบร้อยแล้ว');
-        redirect('settings.php');
+        redirect('settings.php#tab-account');
+    }
+
+    if ($section === 'security_settings') {
+        $idleMin    = max(0, min(480, (int)($_POST['security_session_timeout_min'] ?? 60)));
+        $trustProxy = !empty($_POST['security_trust_proxy']) ? '1' : '0';
+        save_settings([
+            'security_session_timeout_min' => (string)$idleMin,
+            'security_trust_proxy'         => $trustProxy,
+        ]);
+        db_log_audit('settings_update', 'security_settings', "IdleTimeout={$idleMin}m, TrustProxy={$trustProxy}");
+        set_flash('success', 'บันทึกการตั้งค่าความปลอดภัยของระบบเรียบร้อยแล้ว');
+        redirect('settings.php#tab-account');
     }
 
     // บันทึกการตั้งค่าหน้าเว็บทั้งหมด (ทั่วไป/ธีม, หน้าแรก, หน้า Login, หน้าภายในนักเรียน)
@@ -138,6 +151,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     save_settings($updates);
+    db_log_audit('settings_update', 'site_settings', 'บันทึกการตั้งค่าหน้าเว็บไซต์ ธีมสี และแบบฟอร์มทางการ');
 
     if (!empty($uploadErrors)) {
         set_flash('warning', "บันทึกข้อความแล้ว แต่มีข้อผิดพลาดในการอัปโหลดรูปภาพ:\n" . implode("\n", $uploadErrors));
@@ -156,7 +170,7 @@ render_admin_layout_start('ตั้งค่าหน้าเว็บไซ�
     <button type="button" class="tab-btn" data-tab-target="tab-home"><?= svg_icon('home', 16) ?> 2. ตั้งค่าหน้าแรก</button>
     <button type="button" class="tab-btn" data-tab-target="tab-login"><?= svg_icon('login', 16) ?> 3. ตั้งค่าหน้า Login นักเรียน</button>
     <button type="button" class="tab-btn" data-tab-target="tab-portal"><?= svg_icon('chart', 16) ?> 4. ผลสอบ ประเมินผู้สอน &amp; ฟอร์มพิมพ์ A4</button>
-    <button type="button" class="tab-btn" data-tab-target="tab-account"><?= svg_icon('shield', 16) ?> 5. บัญชีฝ่ายวิชาการ</button>
+    <button type="button" class="tab-btn" data-tab-target="tab-account"><?= svg_icon('shield', 16) ?> 5. บัญชี &amp; ความปลอดภัย</button>
 </div>
 
 <form method="post" action="settings.php" enctype="multipart/form-data">
@@ -516,6 +530,43 @@ render_admin_layout_start('ตั้งค่าหน้าเว็บไซ�
                 <button type="submit" class="btn btn-primary">
                     <?= svg_icon('save', 16) ?> บันทึกข้อมูลบัญชี
                 </button>
+            </form>
+        </div>
+    </div>
+
+    <div class="card" style="margin-top:20px;">
+        <div class="card-header"><h2><?= svg_icon('shield', 19) ?> ตั้งค่าความปลอดภัยขั้นสูง (Security Hardening)</h2></div>
+        <div class="card-body">
+            <form method="post" action="settings.php" style="max-width:640px;">
+                <?= csrf_field() ?>
+                <input type="hidden" name="section" value="security_settings">
+
+                <div class="form-group">
+                    <label class="form-label">เวลาหมดอายุเซสชันอัตโนมัติเมื่อไม่ได้ใช้งาน (นาที) — สำหรับฝ่ายวิชาการและครู</label>
+                    <input type="number" name="security_session_timeout_min" class="form-control" min="0" max="480" value="<?= (int)($s['security_session_timeout_min'] ?? 60) ?>">
+                    <div class="form-hint">ค่าแนะนำ: <strong>60 นาที</strong> เพื่อป้องกันกรณีครูล็อกอินค้างไว้บนคอมพิวเตอร์ห้องพักครูหรือห้องคอม (ใส่ <code>0</code> หากต้องการปิด)</div>
+                </div>
+
+                <div class="form-group">
+                    <label style="display:flex; align-items:flex-start; gap:10px; cursor:pointer;">
+                        <input type="checkbox" name="security_trust_proxy" value="1" <?= ((string)($s['security_trust_proxy'] ?? '0') === '1') ? 'checked' : '' ?> style="margin-top:4px;">
+                        <span>
+                            <strong>เปิดโหมดอยู่หลัง Reverse Proxy / Cloudflare (Trust Forwarded IP Headers)</strong><br>
+                            <span style="font-size:12.5px; color:var(--text-muted);">
+                                ค่าเริ่มต้นคือ <strong>ปิด</strong> เพื่อป้องกันผู้ไม่หวังดีปลอม Header <code>X-Forwarded-For</code> หลบระบบจำกัดการสุ่มรหัสผ่าน — ให้ติ๊กเปิดเฉพาะเมื่อเซิร์ฟเวอร์ของโรงเรียนใช้งานผ่าน Cloudflare Tunnel, Cloudflare Proxy หรือ Nginx Reverse Proxy เท่านั้น
+                            </span>
+                        </span>
+                    </label>
+                </div>
+
+                <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                    <button type="submit" class="btn btn-primary">
+                        <?= svg_icon('save', 16) ?> บันทึกการตั้งค่าความปลอดภัย
+                    </button>
+                    <a href="evaluations.php#securityAuditLog" class="btn btn-secondary">
+                        <?= svg_icon('history', 15) ?> เปิดดูบันทึกความปลอดภัย (Audit Log)
+                    </a>
+                </div>
             </form>
         </div>
     </div>

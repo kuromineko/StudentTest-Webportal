@@ -94,6 +94,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ]);
 
         $ptsStr = $pts > 0 ? ('+' . $pts) : (string)$pts;
+        db_log_audit('conduct_record', (string)$stRow['student_id'] . ' ' . (string)$stRow['student_name'], "{$ptsStr} คะแนน: {$title}");
         set_flash('success', "บันทึกคะแนนความประพฤติของ {$stRow['student_name']} ({$ptsStr} คะแนน: {$title}) เรียบร้อยแล้ว");
         redirect($baseUrl);
     } elseif ($action === 'resolve_referred') {
@@ -106,6 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $append = $resNote !== '' ? (($oldTxt !== '' ? $oldTxt . "\n" : '') . "[{$deptName} ดำเนินการแล้ว]: " . $resNote) : $oldTxt;
             $pdo->prepare("UPDATE student_care_logs SET follow_up_status = 'resolved', action_taken = :act WHERE id = :id")
                 ->execute([':act' => $append, ':id' => $logId]);
+            db_log_audit('conduct_resolve', "Case #{$logId}", $resNote !== '' ? $resNote : 'ปิดเคสส่งต่อเรียบร้อยแล้ว');
             set_flash('success', 'บันทึกผลการดำเนินการและปิดเคสส่งต่อเรียบร้อยแล้ว');
         }
         redirect($baseUrl);
@@ -221,6 +223,14 @@ if (isset($_GET['export']) && $_GET['export'] === 'xlsx') {
         'widths'  => [6, 14, 26, 11, 9, 11, 12, 11, 10, 8, 8, 10, 22],
     ]]);
 }
+
+// แบ่งหน้าตารางเพื่อรองรับโรงเรียนขนาดใหญ่ (100 คน/หน้า) โดย Export Excel ยังคงส่งออกครบทุกคน
+$perPage     = 100;
+$totalDisp   = count($displayRows);
+$totalPages  = max(1, (int)ceil($totalDisp / $perPage));
+$curPage     = max(1, min($totalPages, (int)($_GET['page'] ?? 1)));
+$pageOffset  = ($curPage - 1) * $perPage;
+$pagedRows   = array_slice($displayRows, $pageOffset, $perPage);
 
 $useTeacherShell = is_teacher_logged_in();
 if ($useTeacherShell) {
@@ -476,10 +486,10 @@ if ($useTeacherShell) {
                 </tr>
             </thead>
             <tbody>
-                <?php if (empty($displayRows)): ?>
+                <?php if (empty($pagedRows)): ?>
                     <tr><td colspan="10" class="text-center" style="padding:28px; color:var(--text-muted);">ไม่พบรายชื่อนักเรียนในเงื่อนไขที่เลือก</td></tr>
                 <?php else: ?>
-                    <?php foreach ($displayRows as $i => $row): ?>
+                    <?php foreach ($pagedRows as $i => $row): ?>
                         <?php
                         $st  = $row['stu'];
                         $c   = $row['c'];
@@ -488,7 +498,7 @@ if ($useTeacherShell) {
                         $stQ = 'student_id=' . rawurlencode($sid) . '&semester=' . rawurlencode($semester) . '&year=' . rawurlencode($acadYear);
                         ?>
                         <tr style="<?= $c['current_score'] < $condCfg['summon_threshold'] ? 'background:#FFF5F5;' : ($c['current_score'] < $condCfg['warn_threshold'] ? 'background:#FFFDF0;' : '') ?>">
-                            <td class="text-center"><?= $i + 1 ?></td>
+                            <td class="text-center"><?= $pageOffset + $i + 1 ?></td>
                             <td><strong><?= e($sid) ?></strong></td>
                             <td><strong><?= e($st['student_name']) ?></strong></td>
                             <td class="text-center"><?= e($st['level']) ?><?= $st['room'] !== '' ? '/' . e($st['room']) : '' ?></td>
@@ -531,6 +541,21 @@ if ($useTeacherShell) {
             </tbody>
         </table>
     </div>
+    <?php if ($totalPages > 1): ?>
+        <div style="padding:12px 18px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; font-size:13px; color:var(--text-muted);">
+            <div>
+                แสดงลำดับที่ <?= number_format($pageOffset + 1) ?>–<?= number_format(min($totalDisp, $pageOffset + $perPage)) ?> จากทั้งหมด <?= number_format($totalDisp) ?> คน (หน้า <?= $curPage ?> / <?= $totalPages ?>)
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <?php if ($curPage > 1): ?>
+                    <a href="<?= e($baseUrl) ?>&page=<?= $curPage - 1 ?>" class="btn btn-secondary btn-sm">&laquo; หน้าก่อนหน้า</a>
+                <?php endif; ?>
+                <?php if ($curPage < $totalPages): ?>
+                    <a href="<?= e($baseUrl) ?>&page=<?= $curPage + 1 ?>" class="btn btn-primary btn-sm">หน้าถัดไป &raquo;</a>
+                <?php endif; ?>
+            </div>
+        </div>
+    <?php endif; ?>
 </div>
 
 <script>

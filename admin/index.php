@@ -1,5 +1,6 @@
 <?php
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
+require_once dirname(__DIR__) . '/includes/backup_helper.php';
 require_admin('../');
 
 $pdo = db();
@@ -17,6 +18,67 @@ $homeroomTotal      = (int)$pdo->query('SELECT COUNT(*) FROM homeroom_advisors')
 $saStaffTotal       = (int)$pdo->query('SELECT COUNT(*) FROM student_affairs_staff')->fetchColumn();
 
 $recentLogs = $pdo->query('SELECT * FROM import_logs ORDER BY id DESC LIMIT 8')->fetchAll();
+
+// ===================== Security & Database Health Check (v2.12.0) =====================
+$sHealth         = get_settings();
+$admMe           = current_admin();
+$secWarnings     = [];
+$secGood         = [];
+$isHttpsNow      = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443)
+    || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string)$_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https');
+$isLocalHostNow  = in_array(strtolower((string)($_SERVER['SERVER_NAME'] ?? '')), ['localhost', '127.0.0.1', '::1'], true);
+if ($isHttpsNow) {
+    $secGood[] = 'HTTPS + HSTS เปิดใช้งาน';
+} elseif (!$isLocalHostNow) {
+    $secWarnings[] = 'เว็บไซต์กำลังเปิดผ่าน HTTP — แนะนำเปิดใช้ HTTPS (หรือ Cloudflare Tunnel) เพื่อความปลอดภัยของข้อมูล PDPA และการเปิดกล้องสดตรวจ OMR';
+}
+
+// ตรวจสอบรหัสผ่านฝ่ายวิชาการเริ่มต้นที่คาดเดาง่าย
+$admHashStmt = $pdo->prepare('SELECT password_hash FROM admins WHERE id = :id LIMIT 1');
+$admHashStmt->execute([':id' => (int)($admMe['id'] ?? 0)]);
+$admHashRow = (string)($admHashStmt->fetchColumn() ?: '');
+$weakPasses = ['1234', '123456', 'admin', 'password', 'admin1234'];
+$hasWeakAdmPass = false;
+foreach ($weakPasses as $wp) {
+    if ($admHashRow !== '' && verify_portal_password($wp, $admHashRow)) {
+        $hasWeakAdmPass = true;
+        break;
+    }
+}
+if ($hasWeakAdmPass) {
+    $secWarnings[] = 'บัญชีฝ่ายวิชาการปัจจุบันใช้รหัสผ่านเริ่มต้นที่คาดเดาง่าย — แนะนำเปลี่ยนรหัสผ่านที่เมนู "ตั้งค่า -> บัญชี & ความปลอดภัย"';
+} else {
+    $secGood[] = 'รหัสผ่านแอดมินปลอดภัย';
+}
+
+// ตรวจสอบ .htaccess ป้องกันโฟลเดอร์ data/
+if (is_file(ST_ROOT . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . '.htaccess')) {
+    $secGood[] = 'ป้องกัน data/ (.htaccess)';
+} else {
+    $secWarnings[] = 'ไม่พบไฟล์ data/.htaccess ป้องกันการเข้าถึงฐานข้อมูลโดยตรง';
+}
+
+// ตรวจสอบอายุไฟล์สำรองข้อมูลล่าสุด
+$allBackups = list_portal_backups();
+if (empty($allBackups)) {
+    $secWarnings[] = 'ยังไม่มีจุดสำรองข้อมูล (.ZIP) บนเซิร์ฟเวอร์ — แนะนำสร้างสำรองข้อมูลอย่างน้อยสัปดาห์ละ 1 ครั้ง';
+} else {
+    $latestBkMtime = (int)($allBackups[0]['mtime'] ?? 0);
+    $daysSinceBk   = $latestBkMtime > 0 ? (int)floor((time() - $latestBkMtime) / 86400) : 999;
+    if ($daysSinceBk > 14) {
+        $secWarnings[] = "ไฟล์สำรองข้อมูลล่าสุดผ่านมาแล้ว {$daysSinceBk} วัน — แนะนำสำรองข้อมูลเพิ่มในเมนูสำรอง & กู้คืนข้อมูล";
+    } else {
+        $secGood[] = 'สำรองข้อมูลล่าสุดไม่เกิน 14 วัน';
+    }
+}
+
+$idleMinCfg = (int)($sHealth['security_session_timeout_min'] ?? 60);
+$secGood[]  = $idleMinCfg > 0 ? "ล็อกเซสชันอัตโนมัติ {$idleMinCfg} นาที" : 'ปิดการล็อกเซสชันอัตโนมัติ';
+$dbSizeNow  = (int)@filesize(portal_db_path());
+$walMode    = strtoupper((string)$pdo->query('PRAGMA journal_mode')->fetchColumn());
+$schemaVer  = (int)$pdo->query('PRAGMA user_version')->fetchColumn();
+$auditCnt   = (int)$pdo->query('SELECT COUNT(*) FROM security_audit_logs')->fetchColumn();
 
 render_admin_layout_start('ภาพรวมระบบ (Dashboard)', 'dashboard');
 ?>
@@ -49,6 +111,43 @@ render_admin_layout_start('ภาพรวมระบบ (Dashboard)', 'dashboa
             <div class="stat-value"><?= number_format($resultsTotal) ?></div>
             <div class="stat-label">รายการผลคะแนนที่นำเข้า</div>
         </div>
+    </div>
+</div>
+
+<!-- แถบตรวจสุขภาพฐานข้อมูลและความปลอดภัยระบบ (Security & SQLite Health Check) -->
+<div class="card" style="margin-bottom:22px; border-left:4px solid <?= empty($secWarnings) ? '#15803D' : '#D97706' ?>;">
+    <div class="card-body" style="padding:14px 20px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <strong style="color:var(--primary); font-size:14.5px; display:inline-flex; align-items:center; gap:6px;">
+                    <?= svg_icon('shield', 16) ?> สถานะความปลอดภัย &amp; ฐานข้อมูล SQLite
+                </strong>
+                <span class="badge <?= empty($secWarnings) ? 'badge-published' : 'badge-fair' ?>">
+                    <?= empty($secWarnings) ? 'ผ่านเกณฑ์ความปลอดภัยครบถ้วน' : ('พบข้อแนะนำ ' . count($secWarnings) . ' รายการ') ?>
+                </span>
+                <span style="font-size:12.5px; color:var(--text-muted);">
+                    SQLite <?= e($walMode) ?> (Schema v<?= $schemaVer ?> · <?= e(format_bytes_human($dbSizeNow)) ?>) · บันทึก Audit <?= number_format($auditCnt) ?> รายการ
+                </span>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <a href="evaluations.php#securityAuditLog" class="btn btn-secondary btn-sm"><?= svg_icon('history', 13) ?> บันทึกความปลอดภัย (Audit Log)</a>
+                <a href="settings.php#tab-account" class="btn btn-secondary btn-sm"><?= svg_icon('settings', 13) ?> ตั้งค่าความปลอดภัย</a>
+                <a href="backup.php" class="btn btn-secondary btn-sm"><?= svg_icon('database', 13) ?> สำรองข้อมูล</a>
+            </div>
+        </div>
+        <?php if (!empty($secWarnings)): ?>
+            <ul style="margin:10px 0 0; padding-left:20px; font-size:13px; color:#92400E; line-height:1.65;">
+                <?php foreach ($secWarnings as $w): ?>
+                    <li><?= e($w) ?></li>
+                <?php endforeach; ?>
+            </ul>
+        <?php else: ?>
+            <div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;">
+                <?php foreach ($secGood as $g): ?>
+                    <span class="badge badge-draft" style="font-weight:500;"><?= e($g) ?></span>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
     </div>
 </div>
 

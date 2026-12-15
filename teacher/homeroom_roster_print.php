@@ -90,10 +90,7 @@ foreach ($advisors as $ad) {
 $stuIds   = array_map(fn($r) => (string)$r['student_id'], $students);
 $profiles = [];
 if (!empty($stuIds)) {
-    $ph = implode(',', array_fill(0, count($stuIds), '?'));
-    $pStmt = $pdo->prepare("SELECT * FROM student_profiles WHERE student_id IN ({$ph})");
-    $pStmt->execute($stuIds);
-    foreach ($pStmt->fetchAll() as $pr) {
+    foreach (db_fetch_in_chunks('SELECT * FROM student_profiles WHERE student_id IN ({IN})', $stuIds) as $pr) {
         $profiles[(string)$pr['student_id']] = $pr;
     }
 }

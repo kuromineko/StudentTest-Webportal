@@ -84,12 +84,9 @@ if (!$isAdmin) {
 }
 
 $stuIds = array_map(fn($r) => (string)$r['student_id'], $students);
-$ph     = implode(',', array_fill(0, count($stuIds), '?'));
 
 $profiles = [];
-$pStmt = $pdo->prepare("SELECT * FROM student_profiles WHERE student_id IN ({$ph})");
-$pStmt->execute($stuIds);
-foreach ($pStmt->fetchAll() as $pr) {
+foreach (db_fetch_in_chunks('SELECT * FROM student_profiles WHERE student_id IN ({IN})', $stuIds) as $pr) {
     $profiles[(string)$pr['student_id']] = $pr;
 }
 
@@ -97,9 +94,7 @@ $latestVisits = [];
 if ($specificVisit) {
     $latestVisits[$studentId] = $specificVisit;
 } else {
-    $vStmt = $pdo->prepare("SELECT * FROM student_home_visits WHERE student_id IN ({$ph}) ORDER BY visit_date DESC, id DESC");
-    $vStmt->execute($stuIds);
-    foreach ($vStmt->fetchAll() as $vr) {
+    foreach (db_fetch_in_chunks('SELECT * FROM student_home_visits WHERE student_id IN ({IN}) ORDER BY visit_date DESC, id DESC', $stuIds) as $vr) {
         $sidKey = (string)$vr['student_id'];
         if (!isset($latestVisits[$sidKey])) {
             $latestVisits[$sidKey] = $vr;

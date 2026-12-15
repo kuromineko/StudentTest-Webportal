@@ -297,10 +297,7 @@ $students = $stuStmt->fetchAll();
 $itemScoreMap = []; // $itemScoreMap[$sid][$itemId] = float
 if (!empty($slotItems)) {
     $ids = array_map(fn($r) => (int)$r['id'], $slotItems);
-    $ph  = implode(',', array_fill(0, count($ids), '?'));
-    $scStmt = $pdo->prepare("SELECT item_id, student_id, raw_score FROM grade_item_scores WHERE item_id IN ({$ph})");
-    $scStmt->execute($ids);
-    foreach ($scStmt->fetchAll() as $sr) {
+    foreach (db_fetch_in_chunks('SELECT item_id, student_id, raw_score FROM grade_item_scores WHERE item_id IN ({IN})', $ids) as $sr) {
         if ($sr['raw_score'] !== null && $sr['raw_score'] !== '') {
             $itemScoreMap[(string)$sr['student_id']][(int)$sr['item_id']] = (float)$sr['raw_score'];
         }

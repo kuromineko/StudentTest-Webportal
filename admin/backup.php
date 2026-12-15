@@ -25,6 +25,7 @@ if (isset($_GET['download'])) {
             ob_end_clean();
         }
     }
+    db_log_audit('backup_download', $dlFile, 'ดาวน์โหลดไฟล์สำรองข้อมูลทั้งระบบ');
     $isZip = (bool)preg_match('/\.zip$/i', $dlFile);
     header('Content-Type: ' . ($isZip ? 'application/zip' : 'application/octet-stream'));
     header('Content-Disposition: attachment; filename="' . $dlFile . '"');
@@ -53,8 +54,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if ($action === 'create_and_download') {
+            db_log_audit('backup_snapshot', (string)$res['filename'], 'สร้างและดาวน์โหลดไฟล์สำรองข้อมูล (' . format_bytes_human((int)$res['size']) . ')');
             redirect('backup.php?download=' . rawurlencode((string)$res['filename']));
         }
+        db_log_audit('backup_snapshot', (string)$res['filename'], 'สร้างจุดสำรองข้อมูลบนเซิร์ฟเวอร์ (' . format_bytes_human((int)$res['size']) . ')');
         set_flash('success', 'สร้างจุดสำรองข้อมูล ' . $res['filename'] . ' (' . format_bytes_human((int)$res['size']) . ') เรียบร้อยแล้ว');
         redirect('backup.php');
     } elseif ($action === 'restore_server') {
@@ -68,6 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$res['ok']) {
             set_flash('error', (string)$res['error']);
         } else {
+            db_log_audit('backup_restore', $targetFile, 'กู้คืนข้อมูลจากจุดสำรองบนเซิร์ฟเวอร์ (สำรองเดิมที่ ' . (string)$res['safety_backup'] . ')');
             set_flash('success', "กู้คืนข้อมูลจาก {$targetFile} เรียบร้อยแล้ว (ระบบได้สำรองข้อมูลเดิมเก็บไว้ที่ {$res['safety_backup']} อัตโนมัติ)");
         }
         redirect('backup.php');
@@ -81,6 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$res['ok']) {
             set_flash('error', (string)$res['error']);
         } else {
+            db_log_audit('backup_restore', basename((string)($_FILES['backup_file']['name'] ?? 'upload')), 'อัปโหลดและกู้คืนข้อมูล (สำรองเดิมที่ ' . (string)$res['safety_backup'] . ')');
             set_flash('success', "อัปโหลดและกู้คืนข้อมูลเรียบร้อยแล้ว (สำรองข้อมูลก่อนกู้คืนเก็บไว้ที่ {$res['safety_backup']} และกู้คืนไฟล์สื่อ/รูปภาพ {$res['restored_files']} ไฟล์)");
         }
         redirect('backup.php');

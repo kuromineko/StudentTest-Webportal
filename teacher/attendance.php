@@ -44,12 +44,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $now      = date('Y-m-d H:i:s');
 
     if (is_array($statuses) && !empty($statuses)) {
+        $curTerm = current_academic_term();
+        $attSem  = trim((string)($activeSubject['semester'] ?? '')) ?: $curTerm['semester'];
+        $attYear = trim((string)($activeSubject['academic_year'] ?? '')) ?: $curTerm['academic_year'];
         $pdo->beginTransaction();
         try {
             $upsert = $pdo->prepare('
-                INSERT INTO attendance_records (subject_code, class_level, room, attend_date, period_no, student_id, status, note, recorded_by, updated_at)
-                VALUES (:sc, :lv, :rm, :dt, :pr, :sid, :st, :nt, :by, :t)
+                INSERT INTO attendance_records (semester, academic_year, subject_code, class_level, room, attend_date, period_no, student_id, status, note, recorded_by, updated_at)
+                VALUES (:sem, :yr, :sc, :lv, :rm, :dt, :pr, :sid, :st, :nt, :by, :t)
                 ON CONFLICT(subject_code, attend_date, period_no, student_id) DO UPDATE SET
+                    semester = CASE WHEN excluded.semester != \'\' THEN excluded.semester ELSE attendance_records.semester END,
+                    academic_year = CASE WHEN excluded.academic_year != \'\' THEN excluded.academic_year ELSE attendance_records.academic_year END,
                     status = excluded.status,
                     note = excluded.note,
                     recorded_by = excluded.recorded_by,
@@ -61,6 +66,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stStr  = in_array((string)$stVal, ['present', 'late', 'leave', 'absent', 'truant'], true) ? (string)$stVal : 'present';
                 $ntStr  = trim((string)($notes[$sid] ?? ''));
                 $upsert->execute([
+                    ':sem' => $attSem,
+                    ':yr'  => $attYear,
                     ':sc'  => $subjectCode,
                     ':lv'  => $classLevel,
                     ':rm'  => $roomFilter,

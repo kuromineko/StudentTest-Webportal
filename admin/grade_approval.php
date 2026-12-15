@@ -15,6 +15,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($id > 0) {
             $pdo->prepare('UPDATE grade_structures SET is_published = CASE WHEN is_published = 1 THEN 0 ELSE 1 END WHERE id = :id')
                 ->execute([':id' => $id]);
+            db_log_audit('grade_approve', "structure #{$id}", 'สลับสถานะอนุมัติประกาศเกรดรายวิชา');
             set_flash('success', 'อัปเดตสถานะการอนุมัติประกาศเกรดเรียบร้อยแล้ว');
         }
     } elseif ($action === 'publish_all') {
@@ -23,6 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($sem !== '' && $year !== '') {
             $pdo->prepare('UPDATE grade_structures SET is_published = 1 WHERE semester = :s AND academic_year = :y')
                 ->execute([':s' => $sem, ':y' => $year]);
+            db_log_audit('grade_approve', "ภาคเรียน {$sem}/{$year}", 'อนุมัติและเปิดประกาศเกรดทุกรายวิชา');
             set_flash('success', "อนุมัติและเปิดประกาศเกรดทุกรายวิชาในภาคเรียนที่ {$sem}/{$year} ให้นักเรียนตรวจสอบได้แล้ว");
         }
     }

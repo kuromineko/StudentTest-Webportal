@@ -197,13 +197,13 @@
 - **ไม่จัดเก็บเลขบัตรประจำตัวประชาชนตัวจริง**: ตรวจสอบตัวตนนักเรียนด้วยค่าแฮช **SHA-256** แบบ Salted (`citizen_hash` / `citizen_last4_hash`) เท่านั้น
 - **ป้องกันข้อสอบและสื่อการสอนรั่วไหล**: เก็บภาพประกอบข้อสอบไว้ใน `data/exam_media/` ที่ปิดกั้นการเข้าถึงจากภายนอกและเสิร์ฟผ่าน `teacher/media` หลังตรวจสิทธิ์ Session เท่านั้น
 - **รับเฉพาะไฟล์ Web-Export `.STDB` จากเมนู 5**: ตรวจสอบลายเซ็น `WebExportMeta` และปฏิเสธไฟล์ฐานข้อมูลหลักที่มีบัญชีหรือข้อสอบลับโดยอัตโนมัติ
-- **ป้องกันช่องโหว่เว็บมาตรฐาน & Security Headers**: Prepared Statements ทุกคำสั่ง SQL, CSRF Token ทุกฟอร์ม, ป้องกัน XSS, ลบ `X-Powered-By`, ตั้งค่า `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cache-Control: no-store` บนหน้าหลังล็อกอิน (ป้องกันเครื่องคอมห้องเรียนจำแคช) และ Session Cookie (`HttpOnly`, `SameSite=Lax`)
+- **ป้องกันช่องโหว่เว็บมาตรฐาน, Security Headers & Audit Trail (v2.12.0)**: Prepared Statements ทุกคำสั่ง SQL, CSRF Token ทุกฟอร์ม, ป้องกัน XSS, ลบ `X-Powered-By`, ตั้งค่า `Content-Security-Policy (CSP)`, `Strict-Transport-Security (HSTS)` เมื่อใช้ HTTPS, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cache-Control: no-store` บนหน้าหลังล็อกอิน, Session Cookie (`HttpOnly`, `SameSite=Lax`), **Anti-IP-Spoofing** (เชื่อ `REMOTE_ADDR` เป็นค่าเริ่มต้น ปิดการปลอม `X-Forwarded-For` พร้อมสวิตช์เปิดโหมด Reverse Proxy/Cloudflare ในหน้าตั้งค่า), **Session Idle Timeout อัตโนมัติ** (ค่าเริ่มต้น 60 นาทีสำหรับคอมห้องพักครู), **แถบตรวจสุขภาพความปลอดภัยบน Dashboard ฝ่ายวิชาการ** และ **บันทึกความปลอดภัยกลาง (Security & PDPA Audit Log)** พร้อมส่งออก CSV
 
 ---
 
 ## ขีดความสามารถในการรองรับผู้ใช้งาน (Capacity & Scalability)
 
-ระบบปรับจูนฐานข้อมูล SQLite สำหรับการใช้งานพร้อมกันทั้งสถานศึกษาโดยอัตโนมัติ (`PRAGMA journal_mode = WAL`, `busy_timeout = 10000`, `synchronous = NORMAL`, `cache_size = 16 MB` และตรวจสอบเวอร์ชันสคีมาด้วย `PRAGMA user_version` เพื่อไม่ให้เกิด Write-Lock ระหว่างการอ่านข้อมูลพร้อมกัน):
+ระบบปรับจูนฐานข้อมูล SQLite สำหรับการใช้งานพร้อมกันทั้งสถานศึกษาโดยอัตโนมัติ (`PRAGMA journal_mode = WAL`, `busy_timeout = 10000`, `synchronous = NORMAL`, `cache_size = 16 MB`, `PRAGMA user_version` กัน Write-Lock ตอนอ่าน, ดัชนีประกอบสำหรับตารางขนาดใหญ่, การแบ่งชุดคิวรี `IN (...)` ทีละ 400 รายการอัตโนมัติเพื่อรองรับนักเรียน 1,000–10,000+ คนไม่ชนเพดานพารามิเตอร์ SQLite และสรุปคะแนนความประพฤติ/เวลาเรียนด้วย SQL `GROUP BY` แทนการดึงแถวเข้าหน่วยความจำ PHP พร้อมแบ่งหน้าตาราง 100 คน/หน้า):
 
 | สภาพแวดล้อมเซิร์ฟเวอร์ | จำนวนนักเรียนในฐานข้อมูล | ผู้ใช้งานพร้อมกันในวินาทีเดียวกัน (Concurrent) | ขนาดโรงเรียนที่เหมาะสม |
 | :--- | :--- | :--- | :--- |

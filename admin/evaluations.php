@@ -71,6 +71,33 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
     exit;
 }
 
+// ส่งออก CSV บันทึกความปลอดภัยระบบ (Security & PDPA Audit Log)
+if (isset($_GET['export']) && $_GET['export'] === 'audit_csv') {
+    $allAudit = $pdo->query('SELECT * FROM security_audit_logs ORDER BY id DESC LIMIT 2000')->fetchAll();
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="security_audit_logs_' . date('Ymd_His') . '.csv"');
+    $out = fopen('php://output', 'w');
+    if ($out) {
+        fwrite($out, "\xEF\xBB\xBF");
+        fputcsv($out, ['วัน-เวลา', 'บทบาท', 'รหัสผู้ใช้', 'ชื่อผู้ดำเนินการ', 'รหัสเหตุการณ์', 'เป้าหมาย', 'รายละเอียด', 'IP', 'อุปกรณ์'], ',', '"', '\\');
+        foreach ($allAudit as $al) {
+            fputcsv($out, [
+                (string)$al['created_at'],
+                (string)$al['actor_role'],
+                (string)$al['actor_id'],
+                (string)$al['actor_name'],
+                (string)$al['action_code'],
+                (string)$al['target_info'],
+                (string)$al['detail'],
+                (string)$al['ip_address'],
+                (string)$al['user_agent'],
+            ], ',', '"', '\\');
+        }
+        fclose($out);
+    }
+    exit;
+}
+
 // สถิติภาพรวม
 $kpiStmt = $pdo->prepare("SELECT COUNT(*) AS cnt, ROUND(AVG(avg_score), 2) AS avg_all FROM teacher_evaluations te {$whereSql}");
 $kpiStmt->execute($params);
@@ -109,7 +136,37 @@ $docsStmt = $pdo->prepare("
 $docsStmt->execute($params);
 $printedDocs = $docsStmt->fetchAll();
 
-render_admin_layout_start('ผลประเมินผู้สอน & ประวัติการพิมพ์เอกสาร', 'evaluations');
+// บันทึกความปลอดภัยระบบล่าสุด (Security & PDPA Audit Log)
+$auditActionFilter = trim((string)($_GET['audit_action'] ?? ''));
+$auditSql = 'SELECT * FROM security_audit_logs';
+$auditPar = [];
+if ($auditActionFilter !== '') {
+    $auditSql .= ' WHERE action_code = :ac';
+    $auditPar[':ac'] = $auditActionFilter;
+}
+$auditSql .= ' ORDER BY id DESC LIMIT 60';
+$auditStmt = $pdo->prepare($auditSql);
+$auditStmt->execute($auditPar);
+$securityAuditRows = $auditStmt->fetchAll();
+$auditActionLabels = [
+    'admin_login_ok'       => ['label' => 'ฝ่ายวิชาการเข้าสู่ระบบ',         'badge' => 'badge-published'],
+    'admin_login_fail'     => ['label' => 'เข้าสู่ระบบฝ่ายวิชาการไม่สำเร็จ',   'badge' => 'badge-improve'],
+    'teacher_login_ok'     => ['label' => 'ครูผู้สอนเข้าสู่ระบบ',            'badge' => 'badge-draft'],
+    'teacher_login_fail'   => ['label' => 'เข้าสู่ระบบครูไม่สำเร็จ',          'badge' => 'badge-improve'],
+    'session_timeout'      => ['label' => 'หมดเวลาเซสชันอัตโนมัติ',          'badge' => 'badge-fair'],
+    'password_change'      => ['label' => 'เปลี่ยนรหัสผ่านผู้ดูแล',           'badge' => 'badge-fair'],
+    'settings_update'      => ['label' => 'แก้ไขการตั้งค่า/ความปลอดภัย',     'badge' => 'badge-draft'],
+    'grade_approve'        => ['label' => 'อนุมัติประกาศเกรด ปพ.5',          'badge' => 'badge-published'],
+    'conduct_record'       => ['label' => 'บันทึกคะแนนความประพฤติ',        'badge' => 'badge-fair'],
+    'conduct_resolve'      => ['label' => 'ปิดเคสส่งต่อฝ่ายกิจการฯ',        'badge' => 'badge-published'],
+    'backup_download'      => ['label' => 'ดาวน์โหลดไฟล์สำรองข้อมูล',       'badge' => 'badge-fair'],
+    'backup_snapshot'      => ['label' => 'สร้างจุดสำรองข้อมูล',             'badge' => 'badge-draft'],
+    'backup_restore'       => ['label' => 'กู้คืนฐานข้อมูลระบบ',             'badge' => 'badge-improve'],
+    'academic_promote'     => ['label' => 'เลื่อนชั้นปีการศึกษาทั้งโรงเรียน',   'badge' => 'badge-fair'],
+    'system_update'        => ['label' => 'อัปเดตเวอร์ชันระบบ',              'badge' => 'badge-published'],
+];
+
+render_admin_layout_start('ผลประเมินผู้สอน ประวัติพิมพ์ & บันทึกความปลอดภัย', 'evaluations');
 ?>
 
 <!-- ตัวกรองโครงการสอบ + ปุ่มส่งออก CSV -->
@@ -319,6 +376,70 @@ render_admin_layout_start('ผลประเมินผู้สอน & ป�
                                         <?= svg_icon('verified', 14) ?> ตรวจ
                                     </a>
                                 </div>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- บันทึกความปลอดภัยและประวัติการใช้งานระบบ (Security & PDPA Audit Log) -->
+<div class="card" id="securityAuditLog" style="margin-top:22px;">
+    <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+        <h2><?= svg_icon('shield', 19) ?> บันทึกความปลอดภัยระบบ (Security &amp; PDPA Audit Log)</h2>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <form method="get" action="evaluations.php" style="display:flex; gap:6px; align-items:center;">
+                <?php if ($filterPid > 0): ?><input type="hidden" name="project" value="<?= $filterPid ?>"><?php endif; ?>
+                <select name="audit_action" class="form-control" style="width:auto; padding:5px 8px; font-size:13px;" onchange="this.form.submit()">
+                    <option value="">ทุกเหตุการณ์ (60 รายการล่าสุด)</option>
+                    <?php foreach ($auditActionLabels as $code => $meta): ?>
+                        <option value="<?= e($code) ?>" <?= $auditActionFilter === $code ? 'selected' : '' ?>><?= e($meta['label']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </form>
+            <a href="evaluations.php?export=audit_csv" class="btn btn-secondary btn-sm">
+                <?= svg_icon('download', 14) ?> ส่งออก CSV Audit Log
+            </a>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th style="width:155px;">วัน-เวลา</th>
+                    <th style="width:170px;">เหตุการณ์</th>
+                    <th style="width:180px;">ผู้ดำเนินการ</th>
+                    <th>เป้าหมาย / รายละเอียด</th>
+                    <th style="width:150px;">IP &amp; อุปกรณ์</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php if (empty($securityAuditRows)): ?>
+                    <tr>
+                        <td colspan="5" class="text-center" style="padding:26px; color:var(--text-muted);">ยังไม่มีบันทึกความปลอดภัยในเงื่อนไขที่เลือก</td>
+                    </tr>
+                <?php else: ?>
+                    <?php foreach ($securityAuditRows as $al): ?>
+                        <?php
+                        $acCode = (string)$al['action_code'];
+                        $acMeta = $auditActionLabels[$acCode] ?? ['label' => $acCode, 'badge' => 'badge-draft'];
+                        ?>
+                        <tr>
+                            <td style="font-size:12.5px;"><?= e(format_thai_datetime_full((string)$al['created_at'])) ?></td>
+                            <td><span class="badge <?= e($acMeta['badge']) ?>"><?= e($acMeta['label']) ?></span></td>
+                            <td>
+                                <strong><?= e((string)($al['actor_name'] ?: $al['actor_id'] ?: '-')) ?></strong>
+                                <div style="font-size:11.5px; color:var(--text-muted);"><?= e((string)$al['actor_role']) ?><?= $al['actor_id'] !== '' ? ' · ' . e((string)$al['actor_id']) : '' ?></div>
+                            </td>
+                            <td style="font-size:13px;">
+                                <?php if ($al['target_info'] !== ''): ?><strong><?= e((string)$al['target_info']) ?></strong><?php endif; ?>
+                                <?php if ($al['detail'] !== ''): ?><div style="font-size:12px; color:var(--text-muted);"><?= e((string)$al['detail']) ?></div><?php endif; ?>
+                            </td>
+                            <td style="font-size:12px;">
+                                <div><strong><?= e((string)$al['ip_address']) ?></strong></div>
+                                <div style="color:var(--text-muted);"><?= e((string)$al['user_agent']) ?></div>
                             </td>
                         </tr>
                     <?php endforeach; ?>

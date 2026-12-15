@@ -500,14 +500,17 @@ function import_stdb_file(
         }
 
         if (stdb_table_exists($src, 'AttendanceRecords')) {
+            $defImpTerm = current_academic_term();
             $upAtt = $dst->prepare('
-                INSERT INTO attendance_records (subject_code, class_level, room, attend_date, period_no, student_id, status, note, recorded_by, updated_at)
-                VALUES (:sc, :lv, :rm, :dt, :p, :sid, :st, :nt, \'desktop\', :up)
+                INSERT INTO attendance_records (semester, academic_year, subject_code, class_level, room, attend_date, period_no, student_id, status, note, recorded_by, updated_at)
+                VALUES (:sem, :yr, :sc, :lv, :rm, :dt, :p, :sid, :st, :nt, \'desktop\', :up)
                 ON CONFLICT(subject_code, attend_date, period_no, student_id) DO UPDATE SET
                     status = excluded.status, note = excluded.note, updated_at = excluded.updated_at
             ');
             foreach ($src->query('SELECT * FROM AttendanceRecords')->fetchAll() as $ar) {
                 $upAtt->execute([
+                    ':sem' => (string)($ar['Semester'] ?? $defImpTerm['semester']),
+                    ':yr'  => (string)($ar['AcademicYear'] ?? $defImpTerm['academic_year']),
                     ':sc'  => (string)($ar['SubjectCode'] ?? ''),
                     ':lv'  => (string)($ar['ClassLevel'] ?? ''),
                     ':rm'  => (string)($ar['Room'] ?? ''),
