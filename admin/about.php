@@ -1,6 +1,7 @@
 <?php
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 require_once dirname(__DIR__) . '/includes/updater.php';
+require_once dirname(__DIR__) . '/includes/changelog.php';
 
 require_admin('../');
 $admin     = current_admin();
@@ -68,6 +69,7 @@ $envStatus     = st_updater_env_status();
 $cachedCheck   = st_updater_get_cached_check();
 $updateHistory = st_updater_get_history();
 $curVersion    = st_updater_normalize_ver(ST_PORTAL_VERSION);
+$changelogList = get_portal_changelog();
 
 render_admin_layout_start('เกี่ยวกับระบบ ผู้พัฒนา และอัปเดตเวอร์ชัน (About & Update)', 'about');
 ?>
@@ -279,6 +281,112 @@ render_admin_layout_start('เกี่ยวกับระบบ ผู้พ�
         <?php endif; ?>
     </div>
 </div>
+
+<!-- ประวัติการพัฒนาและรายละเอียดแต่ละแพตช์ (Patch Notes / Release History) -->
+<?php if (!empty($changelogList)): ?>
+    <?php
+    $recentReleases = array_slice($changelogList, 0, 5);
+    $olderReleases  = array_slice($changelogList, 5);
+    ?>
+    <div class="card" id="patchNotes" style="margin-bottom:22px;">
+        <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+            <h2><?= svg_icon('history', 19) ?> ประวัติการอัปเดตและรายละเอียดแต่ละแพตช์ (Patch Notes · <?= count($changelogList) ?> เวอร์ชัน)</h2>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <input type="text" id="patchSearchInput" class="form-control" style="width:250px; padding:6px 10px; font-size:13px;" placeholder="ค้นหาฟีเจอร์ เช่น ปพ.6, OMR, กน.03, SQLite...">
+                <a href="https://github.com/<?= e(ST_GITHUB_REPO) ?>/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
+                    <?= svg_icon('globe', 14) ?> ดูบน GitHub
+                </a>
+            </div>
+        </div>
+        <div class="card-body" style="padding:20px 24px;">
+            <div id="patchNotesList" style="display:flex; flex-direction:column; gap:14px;">
+                <?php foreach ($recentReleases as $rel): ?>
+                    <?php $isCurrent = (st_updater_normalize_ver($rel['version']) === $curVersion); ?>
+                    <div class="patch-release-item" style="border:1px solid <?= $isCurrent ? 'var(--primary)' : 'var(--border)' ?>; border-left:4px solid <?= $isCurrent ? 'var(--primary)' : 'var(--secondary)' ?>; border-radius:8px; padding:14px 18px; background:<?= $isCurrent ? '#F8FAFF' : '#FFFFFF' ?>;">
+                        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                <span class="badge <?= $isCurrent ? 'badge-published' : 'badge-excellent' ?>" style="font-size:12.5px;"><?= e($rel['tag']) ?></span>
+                                <?php if ($isCurrent): ?>
+                                    <span class="badge badge-fair">เวอร์ชันที่ใช้งานอยู่</span>
+                                <?php endif; ?>
+                                <strong style="font-size:15px; color:var(--primary);"><?= e($rel['title']) ?></strong>
+                            </div>
+                            <?php if ($rel['date'] !== ''): ?>
+                                <span style="font-size:12.5px; color:var(--text-muted);"><?= e(format_thai_date_only($rel['date'])) ?></span>
+                            <?php endif; ?>
+                        </div>
+                        <ul style="margin:0; padding-left:0; list-style:none; display:flex; flex-direction:column; gap:6px; font-size:13.5px; line-height:1.65;">
+                            <?php foreach ($rel['items'] as $it): ?>
+                                <li style="display:flex; align-items:flex-start; gap:8px;">
+                                    <span class="badge <?= e($it['badge']) ?>" style="flex-shrink:0; margin-top:2px; font-size:11px;"><?= e($it['type']) ?></span>
+                                    <span><?= format_changelog_inline_html($it['text']) ?></span>
+                                </li>
+                            <?php endforeach; ?>
+                        </ul>
+                    </div>
+                <?php endforeach; ?>
+
+                <?php if (!empty($olderReleases)): ?>
+                    <details id="olderPatchDetails" style="border:1px solid var(--border); border-radius:8px; padding:10px 14px; background:#FAFBFD;">
+                        <summary style="cursor:pointer; font-weight:700; font-size:13.5px; color:var(--primary);">
+                            ดูประวัติเวอร์ชันก่อนหน้าทั้งหมด (อีก <?= count($olderReleases) ?> เวอร์ชัน ตั้งแต่ v1.0.0)
+                        </summary>
+                        <div style="margin-top:12px; display:flex; flex-direction:column; gap:12px;">
+                            <?php foreach ($olderReleases as $rel): ?>
+                                <?php $isCurrent = (st_updater_normalize_ver($rel['version']) === $curVersion); ?>
+                                <div class="patch-release-item" style="border:1px solid var(--border); border-left:4px solid #94A3B8; border-radius:8px; padding:13px 16px; background:#FFFFFF;">
+                                    <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:7px;">
+                                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                            <span class="badge badge-draft" style="font-size:12px;"><?= e($rel['tag']) ?></span>
+                                            <?php if ($isCurrent): ?>
+                                                <span class="badge badge-fair">เวอร์ชันที่ใช้งานอยู่</span>
+                                            <?php endif; ?>
+                                            <strong style="font-size:14.5px; color:var(--text);"><?= e($rel['title']) ?></strong>
+                                        </div>
+                                        <?php if ($rel['date'] !== ''): ?>
+                                            <span style="font-size:12px; color:var(--text-muted);"><?= e(format_thai_date_only($rel['date'])) ?></span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <ul style="margin:0; padding-left:0; list-style:none; display:flex; flex-direction:column; gap:5px; font-size:13px; line-height:1.6;">
+                                        <?php foreach ($rel['items'] as $it): ?>
+                                            <li style="display:flex; align-items:flex-start; gap:8px;">
+                                                <span class="badge <?= e($it['badge']) ?>" style="flex-shrink:0; margin-top:2px; font-size:10.5px;"><?= e($it['type']) ?></span>
+                                                <span><?= format_changelog_inline_html($it['text']) ?></span>
+                                            </li>
+                                        <?php endforeach; ?>
+                                    </ul>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </details>
+                <?php endif; ?>
+            </div>
+            <div id="patchSearchEmpty" style="display:none; text-align:center; padding:22px; color:var(--text-muted); font-size:13.5px;">
+                ไม่พบประวัติแพตช์ที่ตรงกับคำค้นหา
+            </div>
+        </div>
+    </div>
+    <script>
+    (function () {
+        var inp = document.getElementById('patchSearchInput');
+        if (!inp) return;
+        inp.addEventListener('input', function () {
+            var q = (inp.value || '').trim().toLowerCase();
+            var details = document.getElementById('olderPatchDetails');
+            if (details && q !== '') details.open = true;
+            var items = document.querySelectorAll('#patchNotesList .patch-release-item');
+            var shown = 0;
+            items.forEach(function (el) {
+                var hit = (q === '' || (el.textContent || '').toLowerCase().indexOf(q) !== -1);
+                el.style.display = hit ? '' : 'none';
+                if (hit) shown++;
+            });
+            var emptyEl = document.getElementById('patchSearchEmpty');
+            if (emptyEl) emptyEl.style.display = (shown === 0) ? '' : 'none';
+        });
+    })();
+    </script>
+<?php endif; ?>
 
 <!-- ข้อมูลผู้พัฒนาและแหล่งซอร์สโค้ด -->
 <div class="form-grid-2" style="margin-bottom:22px;">

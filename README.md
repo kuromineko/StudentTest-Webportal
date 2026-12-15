@@ -337,7 +337,8 @@ StudentTest-Webportal/
 │   ├── backup.php                # สำรองและกู้คืนข้อมูลทั้งระบบ (.ZIP / Snapshot บนเซิร์ฟเวอร์ + WAL Checkpoint)
 │   ├── settings.php              # ตั้งค่าหน้าเว็บ ธีมสี หัวข้อประเมิน ฟอร์มพิมพ์ A4 และชื่อเครือข่าย
 │   └── about.php                 # หน้าเกี่ยวกับระบบและตัวอัปเดตเวอร์ชันอัตโนมัติใน 1 คลิก (เฉพาะฝ่ายวิชาการ)
-├── includes/                     # โมดูลแกนกลาง (bootstrap, db, auth, updater, importer, spreadsheet, barcode, omr_sheet, qrcode, icons, layout)
+├── includes/                     # โมดูลแกนกลาง (bootstrap, db, auth, updater, changelog, importer, spreadsheet, barcode, omr_sheet, qrcode, icons, layout)
+├── CHANGELOG.md                  # ประวัติการอัปเดตและรายละเอียดทุกแพตช์ (v1.0.0 – ปัจจุบัน · แสดงใน admin/about อัตโนมัติ)
 ├── assets/                       # ไฟล์ CSS, Vanilla JS (app.js, omr_engine.js) และไอคอน/Favicon
 ├── data/                         # เก็บ portal.sqlite และ data/exam_media/ (ปิดกั้นการเข้าถึงจากภายนอก)
 └── uploads/                      # เก็บไฟล์โลโก้และภาพแบนเนอร์ที่อัปโหลด (ปิดการรันสคริปต์ PHP)
@@ -350,4 +351,5 @@ StudentTest-Webportal/
 - **ผู้พัฒนา (Developer)**: `kuromineko_dev`
 - **โปรแกรมเดสก์ท็อปคู่กัน (Windows WPF / OMR)**: [kuromineko/student-test](https://github.com/kuromineko/student-test)
 - **สัญญาอนุญาต (License)**: เผยแพร่ภายใต้สัญญาอนุญาต [MIT License](LICENSE) — ใช้งานฟรีอย่างเต็มรูปแบบและสามารถพัฒนาต่อยอดได้โดยไม่มีเงื่อนไข
+- **ประวัติการอัปเดตทุกเวอร์ชัน (Changelog / Patch Notes)**: [CHANGELOG.md](CHANGELOG.md) (แสดงในหน้า `admin/about` ภายในระบบด้วยเช่นกัน)
 - **แนวทางชุมชนและความปลอดภัย (Community & Governance)**: [Code of Conduct](CODE_OF_CONDUCT.md) · [Contributing Guide](CONTRIBUTING.md) · [Security Policy](SECURITY.md)

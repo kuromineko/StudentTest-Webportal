@@ -1,8 +1,10 @@
 <?php
 require_once __DIR__ . '/includes/bootstrap.php';
+require_once __DIR__ . '/includes/changelog.php';
 require_portal_installed();
 
 $s = get_settings();
+$recentPatches = array_slice(get_portal_changelog(), 0, 3);
 render_head('เกี่ยวกับระบบและผู้พัฒนา', '');
 ?>
 <body>
@@ -14,7 +16,7 @@ render_head('เกี่ยวกับระบบและผู้พัฒ�
             <img src="assets/img/app-icon.png" alt="StudentTest Icon" style="width:74px; height:74px; border-radius:16px; box-shadow:0 8px 22px rgba(0,0,0,0.28);">
             <div>
                 <div style="display:inline-flex; align-items:center; gap:6px; background:rgba(255,255,255,0.14); border:1px solid rgba(255,255,255,0.24); padding:3px 11px; border-radius:999px; font-size:12px; color:#FFE79A; font-weight:600; margin-bottom:6px;">
-                    <?= svg_icon('verified', 13) ?> Open Source · MIT License
+                    <?= svg_icon('verified', 13) ?> Open Source · MIT License · v<?= e(ST_PORTAL_VERSION) ?>
                 </div>
                 <h1 style="margin:0; font-size:23px; color:#fff;">เกี่ยวกับระบบ StudentTest และผู้พัฒนา</h1>
                 <p style="margin:4px 0 0; color:#DCE7F9; font-size:14px;">
@@ -92,6 +94,40 @@ render_head('เกี่ยวกับระบบและผู้พัฒ�
                 </div>
             </div>
         </div>
+
+        <?php if (!empty($recentPatches)): ?>
+            <div class="card" style="margin-top:22px;">
+                <div class="card-header" style="flex-wrap:wrap; gap:8px;">
+                    <h2><?= svg_icon('history', 19) ?> อัปเดตเวอร์ชันล่าสุด (Recent Patch Notes)</h2>
+                    <a href="https://github.com/<?= e(ST_GITHUB_REPO) ?>/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
+                        <?= svg_icon('globe', 14) ?> ดูประวัติครบทุกเวอร์ชัน
+                    </a>
+                </div>
+                <div class="card-body" style="display:flex; flex-direction:column; gap:12px;">
+                    <?php foreach ($recentPatches as $rel): ?>
+                        <div style="border:1px solid var(--border); border-left:4px solid var(--primary); border-radius:8px; padding:12px 16px; background:#FAFBFD;">
+                            <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+                                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                    <span class="badge badge-published"><?= e($rel['tag']) ?></span>
+                                    <strong style="font-size:14.5px; color:var(--primary);"><?= e($rel['title']) ?></strong>
+                                </div>
+                                <?php if ($rel['date'] !== ''): ?>
+                                    <span style="font-size:12px; color:var(--text-muted);"><?= e(format_thai_date_only($rel['date'])) ?></span>
+                                <?php endif; ?>
+                            </div>
+                            <ul style="margin:0; padding-left:0; list-style:none; display:flex; flex-direction:column; gap:4px; font-size:13px; line-height:1.6;">
+                                <?php foreach ($rel['items'] as $it): ?>
+                                    <li style="display:flex; align-items:flex-start; gap:7px;">
+                                        <span class="badge <?= e($it['badge']) ?>" style="flex-shrink:0; margin-top:2px; font-size:10.5px;"><?= e($it['type']) ?></span>
+                                        <span><?= format_changelog_inline_html($it['text']) ?></span>
+                                    </li>
+                                <?php endforeach; ?>
+                            </ul>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+        <?php endif; ?>
     </div>
 </main>
 
